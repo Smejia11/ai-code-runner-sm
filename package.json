@@ -1,0 +1,64 @@
+{
+  "name": "ai-code-runner-sm",
+  "version": "0.1.0",
+  "description": "Run AI-generated JavaScript/TypeScript code and tests inside layered sandboxes (nono, microVM) with time, output and memory limits and a tamper-evident log.",
+  "license": "MIT",
+  "author": "Santiago Mejía",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "bin": {
+    "ai-runner": "./dist/cli.js"
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "SECURITY.md",
+    "THREAT-MODEL.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=22.18.0"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "lint": "eslint .",
+    "test": "npm run build && node --test --test-concurrency=1 test/",
+    "coverage": "npm run build && node --test --test-concurrency=1 --experimental-test-coverage --test-coverage-include=dist/** --test-coverage-lines=80 test/"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Smejia11/ai-code-runner-sm.git"
+  },
+  "keywords": [
+    "sandbox",
+    "ai",
+    "llm",
+    "security",
+    "nono",
+    "landlock",
+    "code-execution"
+  ],
+  "peerDependencies": {
+    "@e2b/code-interpreter": "^2.9.1"
+  },
+  "peerDependenciesMeta": {
+    "@e2b/code-interpreter": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@eslint/js": "10.0.1",
+    "@types/node": "22.20.8",
+    "eslint": "10.17.0",
+    "typescript": "6.0.3",
+    "typescript-eslint": "8.76.0"
+  }
+}
