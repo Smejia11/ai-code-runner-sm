@@ -1,0 +1,18 @@
+# Code owners de ai-code-runner-sm.
+# Hoy hay un solo mantenedor, así que la revisión de code owners NO está
+# exigida en el ruleset de main (nadie puede aprobar su propio PR).
+# Cuando haya un segundo mantenedor: agregarlo aquí y activar en el ruleset
+# "Require review from Code Owners", 1 aprobación y "last push approval".
+
+# Por defecto, todo el repositorio.
+*                       @Smejia11
+
+# Lo más sensible: el sandbox, el modelo de amenazas, la política de seguridad,
+# las instrucciones para agentes, los workflows y este mismo archivo.
+/src/                   @Smejia11
+/test/                  @Smejia11
+/THREAT-MODEL.md        @Smejia11
+/SECURITY.md            @Smejia11
+/AGENTS.md              @Smejia11
+/.github/               @Smejia11
+/.github/CODEOWNERS     @Smejia11
