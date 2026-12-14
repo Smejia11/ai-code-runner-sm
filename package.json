@@ -29,9 +29,10 @@
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "lint": "eslint .",
+    "lint": "npm run check:deps && eslint .",
     "test": "npm run build && node --test --test-concurrency=1 'test/*.test.mjs'",
-    "coverage": "npm run build && node --test --test-concurrency=1 --experimental-test-coverage --test-coverage-include=dist/** --test-coverage-lines=80 'test/*.test.mjs'"
+    "coverage": "npm run build && node --test --test-concurrency=1 --experimental-test-coverage --test-coverage-include=dist/** --test-coverage-lines=80 'test/*.test.mjs'",
+    "check:deps": "node scripts/check-dependencies.js"
   },
   "repository": {
     "type": "git",
