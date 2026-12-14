@@ -30,7 +30,9 @@ export function buildNodeArgs(dir: string, req: Pick<ExecutionRequest, "mode" | 
     // directorio de trabajo (cwd), porque el runner expande patrones leyendo
     // directorios y el Permission Model no deja leer fuera de `dir`.
     const isolation = nodeMajor(nodeVersion) >= 23 ? "--test-isolation=none" : "--experimental-test-isolation=none";
-    return [...args, "--test", isolation, ...req.entryFiles];
+    // Reporter TAP fijo: desde Node 24 el reporter por defecto cambia según el entorno,
+    // y la salida debe ser estable para quien la procese.
+    return [...args, "--test", isolation, "--test-reporter=tap", ...req.entryFiles];
   }
   return [...args, `${dir}/${req.entryFiles[0]}`];
 }
