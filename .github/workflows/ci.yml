@@ -68,6 +68,10 @@ jobs:
       - name: Allow unprivileged user namespaces
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
 
+      # Antes de instalar nada: solo paquetes aprobados y del registry con sha512.
+      - name: Check dependency allowlist
+        run: npm run check:deps
+
       - name: Install nono
         run: cargo install nono-cli --version "$NONO_VERSION" --locked
 

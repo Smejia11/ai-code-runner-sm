@@ -1,0 +1,29 @@
+{
+  "$comment": "Dependencias aprobadas por el mantenedor. Antes de agregar una: verifica en npmjs.com que el nombre exista y que sus mantenedores y repositorio sean los esperados (evita slopsquatting y typosquatting). Las dependencias de runtime (dependencies) deben seguir vacías.",
+  "packages": {
+    "@e2b/code-interpreter": {
+      "repository": "https://github.com/e2b-dev/e2b",
+      "reason": "Peer dependency opcional: SDK del proveedor e2b (microVM Firecracker). Licencia MIT."
+    },
+    "@eslint/js": {
+      "repository": "https://github.com/eslint/eslint",
+      "reason": "Reglas recomendadas de ESLint para el lint. Licencia MIT."
+    },
+    "@types/node": {
+      "repository": "https://github.com/DefinitelyTyped/DefinitelyTyped",
+      "reason": "Tipos de Node.js para compilar con TypeScript. Licencia MIT."
+    },
+    "eslint": {
+      "repository": "https://github.com/eslint/eslint",
+      "reason": "Linter del proyecto. Licencia MIT."
+    },
+    "typescript": {
+      "repository": "https://github.com/microsoft/TypeScript",
+      "reason": "Compilador de src/ a dist/ y chequeo de tipos. Licencia Apache-2.0."
+    },
+    "typescript-eslint": {
+      "repository": "https://github.com/typescript-eslint/typescript-eslint",
+      "reason": "Parser y reglas de ESLint para TypeScript. Licencia MIT."
+    }
+  }
+}

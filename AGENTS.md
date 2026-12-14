@@ -20,7 +20,9 @@ These instructions apply to any AI agent working on this repository.
 3. Run `npm run lint`, `npm run typecheck` and `npm test` (with nono installed). Sandbox
    tests may only be skipped with an explicit reason, never reported as passed.
 4. Do not add dependencies without checking that they exist on npm, are maintained and
-   have an allowed license (see `.github/workflows/dependency-review.yml`).
+   have an allowed license (see `.github/workflows/dependency-review.yml`). Every
+   dependency must be listed in `.github/allowed-dependencies.json` with its repository
+   and reason; `npm run check:deps` fails otherwise. Runtime `dependencies` stay empty.
 5. Do not push, merge, publish to npm or create releases. A human does that.
 
 ## Commits
