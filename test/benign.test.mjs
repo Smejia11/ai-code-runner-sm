@@ -52,6 +52,7 @@ describe("casos benignos dentro del sandbox nono", { skip: nonoSkip }, () => {
     };
     const r = await run({ testFiles, ...opts() });
     assert.equal(r.status, "ok", r.stdout + r.stderr);
+    assert.match(r.stdout, /ok \d+ - suma/);
   });
 
   test("tests generados por IA que fallan", async () => {
@@ -63,5 +64,7 @@ describe("casos benignos dentro del sandbox nono", { skip: nonoSkip }, () => {
     };
     const r = await run({ testFiles, ...opts() });
     assert.equal(r.status, "failed");
+    // Debe fallar por la aserción, no porque el runner no encontró el archivo.
+    assert.match(r.stdout, /not ok \d+ - resta/);
   });
 });

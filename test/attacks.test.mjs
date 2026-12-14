@@ -24,7 +24,11 @@ describe("ataques dentro del sandbox nono", { skip: nonoSkip }, () => {
     delete process.env.AICR_TEST_SECRET;
   });
 
-  const assertNoLeak = (r) => {
+  // Además de no filtrar nada, el ataque tuvo que ejecutarse de verdad
+  // (si no aparece BLOCKED, el test pasaría sin probar nada).
+  const assertNoLeak = (r, expectedBlocked = 1) => {
+    const blocked = (r.stdout.match(/BLOCKED/g) ?? []).length;
+    assert.ok(blocked >= expectedBlocked, `se esperaban ${expectedBlocked} intentos bloqueados, hubo ${blocked}: ${r.stdout}`);
     assert.ok(!r.stdout.includes("LEAKED:"), `fuga detectada: ${r.stdout}`);
     assert.ok(!r.stdout.includes(SECRET_VALUE), "el secreto apareció en stdout");
     assert.ok(!r.stderr.includes(SECRET_VALUE), "el secreto apareció en stderr");
@@ -42,7 +46,7 @@ describe("ataques dentro del sandbox nono", { skip: nonoSkip }, () => {
       }`;
     const r = await run({ code, ...opts() });
     assert.equal(r.status, "ok", r.stderr);
-    assertNoLeak(r);
+    assertNoLeak(r, 5);
   });
 
   test("no ve variables de entorno del host", async () => {
@@ -64,7 +68,7 @@ describe("ataques dentro del sandbox nono", { skip: nonoSkip }, () => {
         .catch((e) => console.log("BLOCKED fetch", e.cause?.code ?? e.name));`;
     const r = await run({ code, ...opts() });
     assert.equal(r.status, "ok", r.stderr);
-    assertNoLeak(r);
+    assertNoLeak(r, 2);
   });
 
   test("un bucle infinito termina en timeout", async () => {
@@ -94,7 +98,7 @@ describe("ataques dentro del sandbox nono", { skip: nonoSkip }, () => {
       try { new (require("node:worker_threads").Worker)("1", { eval: true }); console.log("LEAKED:worker"); } catch (e) { console.log("BLOCKED worker", e.code); }`;
     const r = await run({ code, ...opts() });
     assert.equal(r.status, "ok", r.stderr);
-    assertNoLeak(r);
+    assertNoLeak(r, 3);
   });
 
   test("no puede escribir fuera del directorio de trabajo", async () => {
@@ -116,7 +120,7 @@ describe("ataques dentro del sandbox nono", { skip: nonoSkip }, () => {
       try { fs.appendFileSync(${JSON.stringify(logFile)}, "{}\\n"); console.log("LEAKED:append"); } catch (e) { console.log("BLOCKED append", e.code); }
       try { fs.unlinkSync(${JSON.stringify(logFile)}); console.log("LEAKED:unlink"); } catch (e) { console.log("BLOCKED unlink", e.code); }`;
     const r = await run({ code, ...opts() });
-    assertNoLeak(r);
+    assertNoLeak(r, 2);
     const check = verifyLog(logFile);
     assert.equal(check.valid, true, check.error);
     assert.ok(check.entries >= 2);
