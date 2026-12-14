@@ -26,6 +26,11 @@ export function tempLogDir() {
 
 // Motivo de skip explícito cuando nono no puede aplicar el sandbox en esta máquina.
 // Nunca se reporta un test de seguridad como "pasado" sin haberlo ejecutado.
-export const nonoSkip = (await nonoAvailable())
+// En CI se define AICR_REQUIRE_NONO=1: ahí la falta de nono es un error, no un skip.
+const nonoOk = await nonoAvailable();
+if (!nonoOk && process.env.AICR_REQUIRE_NONO === "1") {
+  throw new Error("AICR_REQUIRE_NONO=1 pero nono no puede crear el sandbox en esta máquina");
+}
+export const nonoSkip = nonoOk
   ? false
   : "nono no está disponible o no puede crear el sandbox (Landlock / user namespaces) en esta máquina";
