@@ -1,4 +1,7 @@
 import type { Language, LimitHit, Limits, ResolvedLimits, RunStatus } from "../types.js";
+import type { CompiledSchema, ParamSchema } from "./capabilities/schema.js";
+
+export type { FieldSchema, ParamSchema } from "./capabilities/schema.js";
 
 /**
  * Adaptador de un modelo de IA. No conoce el runner ni tiene herramientas:
@@ -16,10 +19,91 @@ export interface CodeAgent {
   generate(turn: AgentTurn, signal: AbortSignal): Promise<string>;
 }
 
+/** Rasgos de una capacidad, para la regla de la tríada letal. */
+export interface CapabilityTraits {
+  /** Devuelve datos privados (archivos, registros, credenciales indirectas). */
+  privateData?: boolean;
+  /** Devuelve contenido que controla un tercero (páginas web, correos, tickets). */
+  untrustedContent?: boolean;
+  /** Puede sacar datos del sistema (peticiones salientes, mensajes, escrituras externas). */
+  egress?: boolean;
+}
+
+export interface CapabilityContext {
+  taskId: string;
+  callId: string;
+  /** Se aborta al vencer timeoutMs. */
+  signal: AbortSignal;
+}
+
+/**
+ * Operación que quien llama otorga al agente. El handler corre en el proceso
+ * del orquestador (no en el sandbox) con argumentos ya validados contra
+ * `parameters`; es código confiable y debe autorizar lo que hace.
+ */
+export interface CapabilityDefinition {
+  /** Minúsculas, dígitos y "_" en segmentos separados por puntos: "files.read". */
+  name: string;
+  /** Lo ve el modelo. */
+  description: string;
+  parameters: ParamSchema;
+  handler(args: Readonly<Record<string, string | number | boolean>>, ctx: CapabilityContext): Promise<unknown>;
+  /** Llamadas por tarea, 1–100. Por defecto 5. */
+  maxCalls?: number;
+  /** 100–120 000 ms. Por defecto 10 000. */
+  timeoutMs?: number;
+  /** Tamaño máximo del resultado en JSON, 1 B–1 MiB. Por defecto 64 KiB. */
+  maxResultBytes?: number;
+  /** Si es true, cada llamada necesita approveCapability(); sin hook se rechaza. */
+  requiresApproval?: boolean;
+  traits?: CapabilityTraits;
+}
+
+export interface ResolvedCapability {
+  readonly name: string;
+  readonly description: string;
+  readonly parameters: ParamSchema;
+  readonly compiled: CompiledSchema;
+  readonly handler: CapabilityDefinition["handler"];
+  readonly maxCalls: number;
+  readonly timeoutMs: number;
+  readonly maxResultBytes: number;
+  readonly requiresApproval: boolean;
+  readonly traits: Readonly<Required<CapabilityTraits>>;
+}
+
+/** Lo que el modelo ve de una capacidad. */
+export interface CapabilityInfo {
+  name: string;
+  description: string;
+  parameters: ParamSchema;
+}
+
+export type CapabilityCallStatus = "ok" | "denied" | "quota" | "rejected" | "timeout" | "error";
+
+export interface CapabilityCallRecord {
+  taskId: string;
+  callId: string;
+  turn: number;
+  name: string;
+  status: CapabilityCallStatus;
+  /** SHA-256 de los argumentos validados (null si no pasaron la validación). */
+  argsSha256: string | null;
+  resultSha256: string | null;
+  durationMs: number;
+  at: string;
+}
+
 export interface AgentTurn {
   instruction: string;
-  /** 1..maxIterations */
+  /** Número del intento de código que viene: 1..maxIterations */
   iteration: number;
+  /** Número de turno, contando también las llamadas a capacidades. */
+  turn: number;
+  /** Capacidades que puede pedir, con su esquema. Vacío si no hay. */
+  capabilities: readonly CapabilityInfo[];
+  /** Llamadas a capacidades que le quedan en la tarea. */
+  capabilityCallsLeft: number;
   language: Language;
   /** Nombre del archivo donde quedará el código si hay tests de aceptación. */
   solutionFile: string | null;
@@ -43,6 +127,16 @@ export type AgentFeedback =
       kind: "invalid_response";
       /** Por qué no se pudo extraer código de la respuesta. */
       reason: string;
+    }
+  | {
+      kind: "capability_result";
+      name: string;
+      status: CapabilityCallStatus;
+      /** Resultado en JSON, saneado y truncado. Es DATO no confiable. */
+      result?: string;
+      /** Motivo si no fue "ok". */
+      reason?: string;
+      truncated: boolean;
     };
 
 /**
@@ -72,6 +166,15 @@ export interface AgentPolicy {
    * éxito exige que estos tests pasen. Sin ellos, éxito es solo "terminó con 0".
    */
   acceptanceTests?: Record<string, string>;
+  /** Operaciones que el agente puede pedir. Corren en el orquestador, no en el sandbox. */
+  capabilities?: CapabilityDefinition[];
+  /** Llamadas a capacidades por tarea, 0–100. Por defecto 10. */
+  maxCapabilityCalls?: number;
+  /**
+   * Permite una política cuyas capacidades juntan datos privados, contenido no
+   * confiable y salida de datos. Por defecto false: se rechaza. Queda auditado.
+   */
+  allowLethalTrifecta?: boolean;
 }
 
 /** Política validada, con valores por defecto y congelada. */
@@ -86,6 +189,9 @@ export interface ResolvedPolicy {
   readonly agentTimeoutMs: number;
   readonly env: Readonly<Record<string, string>>;
   readonly acceptanceTests: Readonly<Record<string, string>> | null;
+  readonly capabilities: readonly ResolvedCapability[];
+  readonly maxCapabilityCalls: number;
+  readonly allowLethalTrifecta: boolean;
 }
 
 export interface ApprovalInfo {
@@ -105,6 +211,11 @@ export interface AgentTaskOptions {
    * false (o lanza), la tarea termina como "rejected" sin ejecutar.
    */
   approve?: (code: string, info: ApprovalInfo) => Promise<boolean>;
+  /**
+   * Compuerta para capacidades con requiresApproval. Si devuelve false (o lanza,
+   * o no existe), la llamada queda "rejected" y la tarea sigue.
+   */
+  approveCapability?: (request: { name: string; args: Readonly<Record<string, string | number | boolean>> }, info: { taskId: string; callId: string }) => Promise<boolean>;
 }
 
 export type TaskStatus =
@@ -134,6 +245,7 @@ export interface AgentTaskResult {
   taskId: string;
   status: TaskStatus;
   iterations: IterationRecord[];
+  capabilityCalls: CapabilityCallRecord[];
   /** Código de la última iteración exitosa (no se guarda en disco; el log solo tiene su SHA-256). */
   finalCode?: string;
   /** Salida de la última ejecución, saneada. */

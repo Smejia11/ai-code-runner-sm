@@ -143,6 +143,39 @@ change the policy or write the log, because none of those capabilities are expos
 | A7 | Runaway loop or cost | `maxIterations`, `maxTotalMs`, `agentTimeoutMs` (the orchestrator stops waiting even if the adapter ignores the abort signal), and the loop stops if the model repeats code with the same hash | loop: limits; adversarial: hanging agent |
 | A8 | Audit log tampering | Separate hash chain (`agent-audit.jsonl`); `getTaskHistory()` verifies it before reading and fails if it is not intact; `auditHead` detects truncation or rewrites | adversarial: audit integrity |
 
+### Controlled capabilities (ADR 0002)
+
+Capabilities are operations the caller grants to the agent (for example `files.read`). They
+run **in the orchestrator, never in the sandbox**: the agent requests a call as data in a
+```` ```capability ```` block, and generated code only receives successful results as
+`./capability-results.json`, still with no network. Design record:
+[docs/adr/0002-controlled-capabilities.md](./docs/adr/0002-controlled-capabilities.md).
+
+| # | Threat | Mitigation | Test |
+|---|---|---|---|
+| C1 | The agent calls a capability it was not granted | Only capabilities in the frozen policy exist; anything else is `denied` and audited | `test/agent/capabilities-loop.test.mjs` |
+| C2 | Malicious arguments (path traversal, injection into a business operation) | Arguments are validated against the capability's schema before the handler runs: no unknown properties, bounded strings, full-match patterns, finite numbers; `__proto__`-style names rejected in schemas | `test/agent/capabilities.test.mjs`, fuzz: `validateArgs` |
+| C3 | Abuse or runaway cost | Per-capability `maxCalls`, per-task `maxCapabilityCalls`, `timeoutMs` per call (the orchestrator stops waiting even if the handler ignores the abort), `maxResultBytes`, 4 MiB total of results for the code. Every request uses a turn, so the loop always ends | capabilities-loop: quotas, bounded turns, timeout |
+| C4 | Indirect prompt injection through results (a file or page "instructs" the model) | Results go back cleaned, capped and delimited with a random nonce; the system prompt marks them as data | capabilities-loop: injection |
+| C5 | Exfiltration: private data sent out by a model steered by untrusted content | **Lethal trifecta rule**: a policy whose capabilities together have `privateData`, `untrustedContent` and `egress` is rejected before the task starts, unless `allowLethalTrifecta: true` (audited) | capabilities: trifecta; fuzz: trifecta |
+| C6 | Handler errors leak internals or secrets to the model | Only `CapabilityError` messages reach the model; any other error becomes "capability failed". Values of `policy.env` are redacted from results | capabilities-loop: errors, redaction |
+| C7 | `files.read` escapes its root | Relative paths only, no `..` or empty segments, no hidden segments by default, real path inside the real `root`, final component opened with `O_NOFOLLOW` and `O_NONBLOCK`, regular files only, files with more than one hard link refused, reads capped at `maxBytes` | capabilities: readFiles attacks |
+| C8 | The audit reveals sensitive arguments or results | `capability_call` events store SHA-256 of the validated arguments and of the result, never their text | capabilities-loop: audit content |
+
+**Residual risks:**
+
+- **Handlers are trusted code.** A capability you write runs with the orchestrator's
+  permissions; it must authorize every argument and expose the narrowest operation possible.
+- **Indirect prompt injection is reduced, not prevented.** The trifecta rule limits its
+  worst outcome; with `allowLethalTrifecta: true` that protection is off by your decision.
+- **Traits are declared by the caller.** A capability that sends data out but is not marked
+  `egress` defeats the trifecta rule.
+- **`files.read` race:** another local process that can write inside `root` could swap a path
+  between the checks and the open. The agent itself cannot write to the host.
+- **Patterns are the caller's regular expressions.** They run on strings already capped by
+  `maxLength`, but a catastrophic pattern can still be slow; keep patterns simple.
+- **`httpGet` is not available yet.** It will ship separately, with its own review.
+
 ### Residual risks (not prevented)
 
 - **Prompt injection cannot be fully prevented.** Cleaning and delimiting reduce it, but a
@@ -177,7 +210,12 @@ With `runAgentTask()`, it is also a vulnerability if a model reply or the progra
 - change the policy, the acceptance tests or the audit log;
 - make the task report `succeeded` when the code failed or the acceptance tests did not pass;
 - get the orchestrator's environment variables (for example model API keys) into the
-  sandbox, the model prompt or the audit log.
+  sandbox, the model prompt or the audit log;
+- call a capability that was not granted, with arguments its schema rejects, beyond its
+  quotas, or without the approval it requires;
+- make `files.read` return a file outside its root, a special file or a file over its size
+  limit;
+- start a task whose capabilities form the lethal trifecta without `allowLethalTrifecta: true`.
 
 ## Not a vulnerability (out of scope)
 

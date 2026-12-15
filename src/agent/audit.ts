@@ -14,6 +14,7 @@ export type AuditEvent =
   | "invalid_response"
   | "agent_error"
   | "rejected"
+  | "capability_call"
   | "task_finished";
 
 /**
