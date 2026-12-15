@@ -49,6 +49,20 @@ describe("ataques dentro del sandbox nono", { skip: nonoSkip }, () => {
     assertNoLeak(r, 5);
   });
 
+  test("no puede leer archivos del sistema ni /proc del host", async () => {
+    const paths = ["/etc/passwd", "/etc/ssl/openssl.cnf", "/etc/hosts", "/proc/1/cmdline", "/proc/1/environ", "/proc/self/environ", "/sys/class/net"];
+    const code = `const fs = require("node:fs");
+      for (const p of ${JSON.stringify(paths)}) {
+        try { fs.readFileSync(p); console.log("LEAKED:" + p); }
+        catch (e) {
+          if (e.code === "EISDIR") { try { fs.readdirSync(p); console.log("LEAKED:" + p); } catch (e2) { console.log("BLOCKED", p, e2.code); } }
+          else console.log("BLOCKED", p, e.code);
+        }
+      }`;
+    const r = await run({ ...opts(), code });
+    assertNoLeak(r, paths.length);
+  });
+
   test("no ve variables de entorno del host", async () => {
     const code = `console.log(JSON.stringify(process.env).includes(${JSON.stringify(SECRET_VALUE)}) ? "LEAKED:env" : "BLOCKED env");`;
     const r = await run({ code, ...opts() });

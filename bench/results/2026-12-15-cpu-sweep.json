@@ -1,0 +1,63 @@
+{
+  "experiment": "cpu",
+  "node": "v26.8.1",
+  "gc": true,
+  "result": {
+    "4000000": {
+      "secure-eval-worker": {
+        "totalP50": 166.11023099999989,
+        "computeP50": 9.037567000000308
+      },
+      "ai-code-runner-sm (nono)": {
+        "totalP50": 228.1672410000001,
+        "computeP50": 9.208952000000004
+      },
+      "node sin sandbox (referencia)": {
+        "totalP50": 48.849654999999984,
+        "computeP50": 9.231976
+      }
+    },
+    "20000000": {
+      "secure-eval-worker": {
+        "totalP50": 191.2790560000003,
+        "computeP50": 37.20867799999996
+      },
+      "ai-code-runner-sm (nono)": {
+        "totalP50": 252.87460500000088,
+        "computeP50": 39.778385
+      },
+      "node sin sandbox (referencia)": {
+        "totalP50": 83.44527500000004,
+        "computeP50": 39.582567000000004
+      }
+    },
+    "40000000": {
+      "secure-eval-worker": {
+        "totalP50": 227.46224299999994,
+        "computeP50": 76.05107599999974
+      },
+      "ai-code-runner-sm (nono)": {
+        "totalP50": 295.51886300000115,
+        "computeP50": 79.21142
+      },
+      "node sin sandbox (referencia)": {
+        "totalP50": 124.94988600000215,
+        "computeP50": 81.79102999999999
+      }
+    },
+    "200000000": {
+      "secure-eval-worker": {
+        "totalP50": 553.837531000001,
+        "computeP50": 389.3200510000024
+      },
+      "ai-code-runner-sm (nono)": {
+        "totalP50": 601.0954459999994,
+        "computeP50": 387.531731
+      },
+      "node sin sandbox (referencia)": {
+        "totalP50": 438.8767939999998,
+        "computeP50": 393.362791
+      }
+    }
+  }
+}

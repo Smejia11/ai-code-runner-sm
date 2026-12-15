@@ -62,13 +62,21 @@ are extra layers only.
 
 | Threat | `nono` (default) | `node --permission` (extra layer) | Runner |
 |---|---|---|---|
-| 1, 6 Files | Landlock: read/write only the work dir, read only the Node.js install; private `/tmp` (`--isolate mounts`) | `--allow-fs-read/write` limited to the work dir | Work dir is a fresh temp dir, deleted after the run |
+| 1, 6 Files | Landlock: read/write the work dir, read the Node.js install **and nono's default system paths** (`/etc`, `/usr/share`, `/proc`…, group `system_read_linux_core`); private `/tmp` (`--isolate mounts`) | `--allow-fs-read/write` limited to the work dir: blocks `/etc` and `/proc` too | Work dir is a fresh temp dir, deleted after the run |
 | 2 Environment | Fresh `HOME`, no inherited variables | — | Only `PATH` and the explicit `env` allowlist are passed |
 | 3 Network | `--block-net` and a network namespace with loopback only | No `--allow-net` (where supported) | — |
 | 4 Resources | — | `--max-old-space-size` | Timeout and output cap kill the whole process group; every limit must be an integer within its documented range, otherwise `run()` throws before executing anything |
 | 5 Processes | — | No `--allow-child-process`, `--allow-worker`, `--allow-addons`, `--allow-wasi` | Process group is killed on any limit |
 | 7 Log | Log dir is outside every granted path | Same | Append-only JSONL with a SHA-256 hash chain; `verifyLog()` detects edited, deleted, duplicated or reordered entries and malformed lines. Truncating the **end** of the log or rewriting the whole chain is only detected with `verifyLog(file, { expectedHead })`, where `expectedHead` is the last hash returned by `appendLog`, kept somewhere the attacker cannot write |
 | 9 Output | — | — | Output is returned as data; consumers must not execute it |
+
+> **Known limitation (found while benchmarking, 2026-12-15):** with `nono` alone, generated
+> code can read system paths such as `/etc/passwd`, `/etc/ssl/*`, `/proc/self/environ` and
+> `/proc/1/cmdline` (the host's first process). User files (`~/.ssh`, `~/.aws`, `.env`) stay
+> blocked. With the default layers, `node --permission` blocks all of them
+> (`test/attacks.test.mjs`). If the Node layer is disabled or bypassed, system configuration
+> under `/etc` is exposed; do not keep secrets there. `test/defense-in-depth.test.mjs` keeps
+> this limitation visible and fails if nono's behavior changes.
 
 The `e2b` provider runs the same command in a Firecracker microVM with internet access
 disabled. The `local-unsafe` provider has **no** OS isolation and requires
