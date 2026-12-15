@@ -65,9 +65,9 @@ are extra layers only.
 | 1, 6 Files | Landlock: read/write only the work dir, read only the Node.js install; private `/tmp` (`--isolate mounts`) | `--allow-fs-read/write` limited to the work dir | Work dir is a fresh temp dir, deleted after the run |
 | 2 Environment | Fresh `HOME`, no inherited variables | — | Only `PATH` and the explicit `env` allowlist are passed |
 | 3 Network | `--block-net` and a network namespace with loopback only | No `--allow-net` (where supported) | — |
-| 4 Resources | — | `--max-old-space-size` | Timeout and output cap kill the whole process group |
+| 4 Resources | — | `--max-old-space-size` | Timeout and output cap kill the whole process group; every limit must be an integer within its documented range, otherwise `run()` throws before executing anything |
 | 5 Processes | — | No `--allow-child-process`, `--allow-worker`, `--allow-addons`, `--allow-wasi` | Process group is killed on any limit |
-| 7 Log | Log dir is outside every granted path | Same | Append-only JSONL with a SHA-256 hash chain; `verifyLog()` detects edits and deletions |
+| 7 Log | Log dir is outside every granted path | Same | Append-only JSONL with a SHA-256 hash chain; `verifyLog()` detects edited, deleted, duplicated or reordered entries and malformed lines. Truncating the **end** of the log or rewriting the whole chain is only detected with `verifyLog(file, { expectedHead })`, where `expectedHead` is the last hash returned by `appendLog`, kept somewhere the attacker cannot write |
 | 9 Output | — | — | Output is returned as data; consumers must not execute it |
 
 The `e2b` provider runs the same command in a Firecracker microVM with internet access
@@ -78,6 +78,9 @@ Status rules: a timeout, a resource limit or a sandbox start failure is **never*
 as `ok`. If the sandbox did not start the code (missing start marker), the result is
 `sandbox_error`.
 
+Test file names must match `^\w[\w.-]*\.test\.(mjs|cjs|js|ts|mts|cts)$`: no paths, and
+no leading `-`, so a name can never be read by `node` as an option.
+
 ## 4. Did we do a good job?
 
 Every mitigation above has an automated test (`test/attacks.test.mjs`). Each attack prints
@@ -85,6 +88,19 @@ Every mitigation above has an automated test (`test/attacks.test.mjs`). Each att
 `test/defense-in-depth.test.mjs` disables `node --permission` and checks that nono alone
 still blocks file, environment, network and log attacks. In CI the sandbox tests **fail**
 instead of being skipped when nono cannot run (`AICR_REQUIRE_NONO=1`).
+
+`test/fuzz/` holds property-based fuzz tests ([fast-check](https://fast-check.dev)) for the
+input validation, the result classification and the log. They run on every pull request
+and, with 50 times more cases, once a week (`.github/workflows/fuzz.yml`). Their first run
+found four issues, fixed in the same change, each with a regression test:
+
+- a test file named `--.test.mjs` was accepted and would reach `node` as an option;
+- limits such as `maxOutputBytes: NaN`, `Infinity` or `0`, `timeoutMs` above 2^31 − 1 or
+  `undefined` were accepted and silently disabled or broke the limit;
+- `verifyLog()` threw on lines such as `null` or a line without `entry` instead of
+  reporting the log as invalid;
+- truncating the end of the log was not detectable (now documented, and detectable with
+  `expectedHead`).
 
 ## What is a vulnerability here
 
@@ -95,7 +111,8 @@ A vulnerability is any way for code passed in `code` or `testFiles`, using the `
 - open a network connection;
 - keep running or consuming resources after its limits, or make the runner report `ok`
   when a limit was hit or the sandbox failed;
-- modify or delete log entries without `verifyLog()` detecting it.
+- modify, delete, duplicate or reorder log entries without `verifyLog()` detecting it, or
+  truncate or rewrite the log without `verifyLog(file, { expectedHead })` detecting it.
 
 ## Not a vulnerability (out of scope)
 

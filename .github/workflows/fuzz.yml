@@ -1,0 +1,51 @@
+name: Fuzz (extended)
+
+# El CI de cada pull request corre las propiedades de fuzzing con su número de
+# casos por defecto (unos segundos). Este workflow corre las mismas propiedades
+# con 50 veces más casos una vez por semana, para buscar más lejos de lo que un
+# pull request puede permitirse. Un fallo imprime la semilla de fast-check;
+# reprodúcela con FUZZ_SEED=<semilla> FUZZ_RUNS_FACTOR=50 npm run test:fuzz.
+
+on:
+  schedule:
+    - cron: '23 6 * * 4'
+  workflow_dispatch:
+
+# Mínimo privilegio: token de solo lectura.
+permissions:
+  contents: read
+
+concurrency:
+  group: fuzz-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  fuzz:
+    name: Extended fuzz tests (fast-check)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24.x
+
+      # Antes de instalar nada: solo paquetes aprobados y del registry con sha512.
+      - name: Check dependency allowlist
+        run: npm run check:deps
+
+      - name: Install dependencies
+        run: npm ci --ignore-scripts
+
+      - name: Verify registry signatures of dependencies
+        run: npm audit signatures
+
+      - name: Property-based fuzz tests, 50x runs
+        env:
+          FUZZ_RUNS_FACTOR: '50'
+        run: npm run test:fuzz

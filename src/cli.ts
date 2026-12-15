@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { basename, extname } from "node:path";
 import { parseArgs } from "node:util";
 import { run } from "./run.js";
+import { parseDuration } from "./validate.js";
 import type { ProviderName, RunStatus } from "./types.js";
 
 const USAGE = `Uso:
@@ -22,13 +23,6 @@ Opciones:
 Códigos de salida: 0 ok · 1 failed · 2 timeout o límite · 3 error del sandbox · 64 uso incorrecto`;
 
 const EXIT: Record<RunStatus, number> = { ok: 0, failed: 1, timeout: 2, resource_limit: 2, sandbox_error: 3 };
-
-export function parseDuration(value: string): number {
-  const m = /^(\d+)(ms|s)?$/.exec(value.trim());
-  if (!m) throw new TypeError(`duración inválida: ${value}`);
-  const n = Number(m[1]);
-  return m[2] === "ms" ? n : n * 1000;
-}
 
 async function main(argv: string[]): Promise<number> {
   const { values, positionals } = parseArgs({
