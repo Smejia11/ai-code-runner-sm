@@ -63,6 +63,31 @@ KiB, traced with `strace`), which takes about 100 ms. `--no-audit`, `--no-audit-
 `--trust-override` and `--sandbox-policy` do not change it. This is reported as an upstream
 improvement opportunity; it is not something this library can skip safely.
 
+## Conclusion
+
+**For AI agents, the extra isolation costs little.** `ai-code-runner-sm` adds about 90 ms per
+execution compared with `secure-eval-worker` (218 ms vs 125 ms p50) and runs about 16% fewer
+executions per second (8.9/s vs 10.6/s). In an agent loop, each iteration waits for a model
+call that usually takes seconds, so those 90 ms are a small fraction of every turn.
+
+What that cost buys:
+
+- **A boundary enforced by the operating system**, not only inside Node: a bug in Node or V8
+  that escapes the JavaScript hardening still hits Landlock and namespaces (or a microVM with
+  `e2b`). `secure-eval-worker`'s own documentation recommends adding such an outer boundary
+  for hostile code.
+- **A flat host process:** untrusted code runs in child processes that exit after each run,
+  so the host did not grow, while `secure-eval-worker` added 70 MB to it in this benchmark.
+- **No Node version pinning:** it runs on Node 22, 24 and 26, while `secure-eval-worker`
+  0.2.0 refuses Node versions it has not reviewed.
+
+**When the difference does matter:** workloads that run thousands of short evaluations per
+second, such as rules or expressions evaluated on every request. There, a worker in the
+same process is the better fit, ideally inside an OS sandbox or container.
+
+About half of the remaining gap is `nono` reading the whole `node` executable on every start
+(~100 ms). If that improves upstream, the difference shrinks accordingly.
+
 ## Caveats
 
 - One machine, one run of `N=30` per scenario. Absolute numbers will differ elsewhere; the
