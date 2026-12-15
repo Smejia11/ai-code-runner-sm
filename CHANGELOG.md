@@ -1,6 +1,6 @@
 # Changelog
 
-## Sin publicar
+## 0.3.0 — 2026-12-15
 
 - **Ciclo de agentes de IA** en un punto de entrada nuevo, `ai-code-runner-sm/agent`:
   `runAgentTask()` hace generar → ejecutar → analizar → corregir hasta tener éxito o llegar
@@ -18,6 +18,9 @@
     con OpenAI en `examples/` (con `fetch`, sin SDK, fuera del paquete).
 - `run()` acepta `files`: módulos extra junto a `code` o `testFiles`, sin rutas.
 - Sin cambios en la API existente.
+- Documentación: posicionamiento como motor de ejecución segura para agentes de IA
+  (README y `ROADMAP.md`), comparación con secure-eval-worker (`docs/comparison.md`) y
+  ADR 0001 del orquestador. Nueva descripción y keywords del paquete en npm.
 
 ## 0.2.0 — 2026-12-14
 

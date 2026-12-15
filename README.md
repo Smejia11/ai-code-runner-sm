@@ -4,7 +4,7 @@
 [![CodeQL](https://github.com/Smejia11/ai-code-runner-sm/actions/workflows/codeql.yml/badge.svg?branch=main)](https://github.com/Smejia11/ai-code-runner-sm/actions/workflows/codeql.yml)
 [![Fuzz](https://github.com/Smejia11/ai-code-runner-sm/actions/workflows/fuzz.yml/badge.svg)](https://github.com/Smejia11/ai-code-runner-sm/actions/workflows/fuzz.yml)
 [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/Smejia11/ai-code-runner-sm/badge)](https://scorecard.dev/viewer/?uri=github.com/Smejia11/ai-code-runner-sm)
-[![Socket Badge](https://badge.socket.dev/npm/package/ai-code-runner-sm/0.2.0)](https://socket.dev/npm/package/ai-code-runner-sm)
+[![Socket Badge](https://badge.socket.dev/npm/package/ai-code-runner-sm/0.3.0)](https://socket.dev/npm/package/ai-code-runner-sm)
 [![npm](https://img.shields.io/npm/v/ai-code-runner-sm)](https://www.npmjs.com/package/ai-code-runner-sm)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](./LICENSE)
 
