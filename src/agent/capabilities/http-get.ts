@@ -84,6 +84,32 @@ export function isBlockedAddress(ip: string, blockList: BlockList): boolean {
   return blockList.check(ip, "ipv6");
 }
 
+/**
+ * Con `paths`, la ruta se valida tal como la leerá el servidor, no solo como
+ * texto codificado. Se rechazan:
+ * - separadores, puntos y "%" codificados (%2F, %5C, %2E, %25): tras decodificar
+ *   (una o dos veces) podrían formar "../" y salir del prefijo;
+ * - controles codificados y "\\";
+ * - segmentos "." o ".." con parámetros (como "..;" en Tomcat o Jetty).
+ * Las rutas ya llegan normalizadas por URL (sin "/../" ni "%2e%2e" literales).
+ */
+function checkStrictPath(pathname: string): void {
+  for (const m of pathname.matchAll(/%([0-9a-fA-F]{2})/g)) {
+    const byte = parseInt(m[1] ?? "0", 16);
+    if (byte === 0x2f || byte === 0x5c || byte === 0x2e || byte === 0x25 || byte === 0x3b || byte < 0x20 || byte === 0x7f) {
+      throw new CapabilityError("la ruta no puede llevar separadores, puntos, % ni controles codificados");
+    }
+  }
+  if (pathname.includes("\\")) throw new CapabilityError("la ruta no puede contener barras invertidas");
+  if (pathname.split("/").some((seg) => /^\.{1,2}(?:;.*)?$/.test(seg))) throw new CapabilityError("la ruta no puede contener segmentos . o ..");
+}
+
+/** El prefijo coincide por segmentos completos: "/api" no acepta "/api-admin". */
+function matchesPrefix(pathname: string, prefix: string): boolean {
+  if (prefix.endsWith("/")) return pathname.startsWith(prefix);
+  return pathname === prefix || pathname.startsWith(prefix + "/");
+}
+
 const defaultLookup = (hostname: string) => dnsLookup(hostname, { all: true, verbatim: true });
 
 /**
@@ -133,6 +159,9 @@ export function createHttpGet(options: HttpGetOptions, internals: HttpGetInterna
 
   function checkUrl(raw: string): URL {
     if (raw.length > MAX_URL) throw new CapabilityError(`la URL supera ${MAX_URL} caracteres`);
+    // URL elimina en silencio tabs y saltos de línea: se rechazan antes de parsear.
+    // eslint-disable-next-line no-control-regex -- justamente se buscan controles
+    if (/[\x00-\x20\x7f]/.test(raw)) throw new CapabilityError("la URL no puede contener espacios ni caracteres de control");
     let url: URL;
     try {
       url = new URL(raw);
@@ -146,7 +175,10 @@ export function createHttpGet(options: HttpGetOptions, internals: HttpGetInterna
     if (isIP(host.replace(/^\[|\]$/g, "")) !== 0) throw new CapabilityError("no se permiten direcciones IP; usa un host permitido");
     if (!allow.has(host)) throw new CapabilityError(`host no permitido: ${host.slice(0, 100)}; permitidos: ${[...allow].join(", ")}`);
     if (url.search && !allowQuery) throw new CapabilityError("no se permite query string (?…) en esta capacidad");
-    if (paths && !paths.some((p) => url.pathname.startsWith(p))) throw new CapabilityError(`ruta no permitida; prefijos permitidos: ${paths.join(", ")}`);
+    if (paths) {
+      checkStrictPath(url.pathname);
+      if (!paths.some((p) => matchesPrefix(url.pathname, p))) throw new CapabilityError(`ruta no permitida; prefijos permitidos: ${paths.join(", ")}`);
+    }
     url.hash = "";
     return url;
   }

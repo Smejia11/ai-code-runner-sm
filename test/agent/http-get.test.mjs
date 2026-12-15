@@ -168,7 +168,8 @@ describe("httpGet contra un servidor HTTPS local", { skip }, () => {
       "https://docs.test./ok": /host no permitido/,
       "https://docs.test/ok?dato=secreto": /query string/,
       ["https://docs.test/" + "a".repeat(2100)]: /supera 2048/,
-      "no es una url": /URL inválida/,
+      "no es una url": /espacios/,
+      "nada": /URL inválida/,
     };
     for (const [url, expected] of Object.entries(cases)) {
       await assert.rejects(get(make(), url), (e) => e instanceof CapabilityError && expected.test(e.message), url);
@@ -180,6 +181,43 @@ describe("httpGet contra un servidor HTTPS local", { skip }, () => {
   test("el servidor de prueba no despacha rutas heredadas de Object.prototype", async () => {
     for (const path of ["/constructor", "/toString", "/__proto__"]) {
       assert.equal((await get(make(), `https://docs.test${path}`)).body, `ruta ${path}`);
+    }
+  });
+
+  test("paths no se puede saltar con codificaciones que el servidor decodifica", async () => {
+    lookups = [];
+    const api = make({ paths: ["/api/"] });
+    const bypasses = {
+      "https://docs.test/api/%2F..%2Fsecret": /codificados/,
+      "https://docs.test/api/..%2Fsecret": /codificados/,
+      "https://docs.test/api/%2f..%2fsecret": /codificados/,
+      "https://docs.test/api/%5C..%5Csecret": /codificados/,
+      "https://docs.test/api/%252e%252e/secret": /codificados/,
+      "https://docs.test/api/%2e./secret": /ruta no permitida/,
+      "https://docs.test/api/x%00": /codificados/,
+      "https://docs.test/api/..;/secret": /segmentos/,
+      "https://docs.test/api/.;x/secret": /segmentos/,
+      "https://docs.test/api/../secret": /ruta no permitida/,
+      "https://docs.test/api\\..\\secret": /ruta no permitida/,
+    };
+    for (const [url, expected] of Object.entries(bypasses)) {
+      await assert.rejects(get(api, url), (e) => e instanceof CapabilityError && expected.test(e.message), url);
+    }
+    assert.deepEqual(lookups, []);
+    // Un prefijo sin "/" final coincide por segmento completo, no por texto.
+    const sinBarra = make({ paths: ["/api"] });
+    await assert.rejects(get(sinBarra, "https://docs.test/api-admin/borrar"), /ruta no permitida/);
+    assert.equal((await get(sinBarra, "https://docs.test/api")).body, "ruta /api");
+    assert.equal((await get(sinBarra, "https://docs.test/api/v1")).body, "ruta /api/v1");
+    // Codificaciones legítimas (espacios, tildes) siguen funcionando.
+    assert.equal((await get(api, "https://docs.test/api/mi%20doc%C3%B1")).body, "ruta /api/mi%20doc%C3%B1");
+  });
+
+  test("tabs y saltos de línea se rechazan, no se eliminan en silencio", async () => {
+    const tab = String.fromCharCode(9);
+    const nl = String.fromCharCode(10);
+    for (const url of [`https://docs.test/o${nl}k`, `https://docs.test/ok${tab}?x=1`, `https://docs.test/o k`]) {
+      await assert.rejects(get(make(), url), /espacios ni caracteres de control/, JSON.stringify(url));
     }
   });
 

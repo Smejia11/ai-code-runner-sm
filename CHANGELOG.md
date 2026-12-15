@@ -10,6 +10,9 @@
     esa IP con SNI y verificación del certificado, así el DNS rebinding no cambia el destino.
   - Sin redirecciones, sin compresión, sin proxy del entorno, sin query por defecto,
     prefijos de ruta opcionales, tipo de contenido y tamaño acotados, timeout total.
+  - Con `paths`, la ruta se valida como la leerá el servidor: se rechazan separadores,
+    puntos, `%` y `;` codificados (`%2F`, `%5C`, `%252e`), segmentos `..;` y los prefijos
+    coinciden por segmento completo. Espacios y controles se rechazan antes de parsear.
   - Rasgos por defecto `untrustedContent` y `egress`: junto a `readFiles` activa la regla de
     la tríada letal.
 

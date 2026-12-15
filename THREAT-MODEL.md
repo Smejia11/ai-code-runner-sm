@@ -179,11 +179,13 @@ It runs in the orchestrator; the sandboxed code still has no network.
 | H8 | Proxy from the environment (`HTTPS_PROXY`, `NODE_USE_ENV_PROXY`) redirecting traffic | Requests use no agent (`agent: false`); a test runs with proxy variables set and checks the proxy is never contacted | http-get: proxy |
 | H9 | Exfiltration through the URL (query string, path) | No query string by default (`allowQuery`), optional path prefixes (`paths`), URL length cap; `httpGet` declares `untrustedContent` and `egress`, so combined with a `privateData` capability it triggers the lethal trifecta rule | http-get: URL rules, trifecta |
 | H10 | Non-text content | Content type allowlist (text, JSON, XML by default); only status 200 is accepted | http-get: status and type |
+| H11 | Escape `paths` with encodings the server decodes but the check does not (`%2F..%2F`, `%5C`, `%252e`, `..;/`) or a prefix without a segment boundary (`/api` → `/api-admin`) | With `paths`, encoded separators, dots, `%`, `;` and controls are rejected, `.`/`..` segments with parameters are rejected, and prefixes match whole segments. Raw spaces and control characters are rejected before parsing, since `URL` would drop them silently | http-get: paths bypasses; fuzz: server view of accepted paths |
 
 **Residual risks:** an allowed host is trusted to serve what you expect; if it is compromised
 or lets users publish content, its pages are untrusted content (which is why the trait is on
 by default). Exfiltration through the path of an allowed host is still possible unless you
-restrict `paths`. TLS trusts the system certificate store. With these Node versions the
+restrict `paths`. Without `paths`, encoded characters in the path are passed as they are,
+since any path of the host is allowed anyway. TLS trusts the system certificate store. With these Node versions the
 environment proxy is not used even by the default agent; `agent: false` is kept so that
 stays true if a future version or configuration applies it.
 

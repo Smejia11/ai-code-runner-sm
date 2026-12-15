@@ -4,7 +4,9 @@
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";
 import fc from "fast-check";
-import { defaultBlockList, isBlockedAddress } from "../../dist/agent/capabilities/http-get.js";
+import { createHttpGet, defaultBlockList, isBlockedAddress } from "../../dist/agent/capabilities/http-get.js";
+import { BlockList } from "node:net";
+import { posix } from "node:path";
 import { compileSchema, extractCode, fenceUntrusted, hasLethalTrifecta, parseReply, POLICY_BOUNDS, resolvePolicy, sanitizeOutput, validateArgs } from "../../dist/agent.js";
 
 const factor = Number(process.env.FUZZ_RUNS_FACTOR ?? "1");
@@ -237,5 +239,53 @@ describe("fuzz: isBlockedAddress", () => {
 
   test("nunca lanza, con cualquier texto", () => {
     fc.assert(fc.property(fc.oneof(fc.string(), fc.ipV6(), fc.ipV4Extended()), (s) => { assert.equal(typeof isBlockedAddress(s, bl), "boolean"); }), params(2000));
+  });
+});
+
+// ---------------------------------------------------------------------------
+// httpGet: con paths, ninguna URL aceptada sale del prefijo tal como la leería
+// un servidor (decodificando hasta dos veces, "\" como "/" y "..;" como "..").
+// ---------------------------------------------------------------------------
+
+
+describe("fuzz: httpGet paths", () => {
+  const reached = [];
+  const def = createHttpGet(
+    { allow: ["docs.test"], paths: ["/api/"] },
+    { lookup: async () => { reached.push(true); throw new Error("STOP"); }, blockList: new BlockList() },
+  );
+  const accepted = async (url) => {
+    reached.length = 0;
+    try {
+      await def.handler({ url }, { signal: new AbortController().signal });
+    } catch {
+      // "no se pudo resolver" significa que checkUrl la aceptó y llegó al DNS.
+    }
+    return reached.length > 0;
+  };
+  const serverView = (pathname) => {
+    let p = pathname;
+    for (let i = 0; i < 2; i++) {
+      try {
+        p = decodeURIComponent(p);
+      } catch {
+        break;
+      }
+    }
+    p = p.split(String.fromCharCode(92)).join("/").split("/").map((seg) => seg.replace(/;.*$/, "")).join("/");
+    return posix.normalize(p);
+  };
+  const piece = fc.constantFrom("..", ".", "%2e", "%2E", "%2f", "%2F", "%5c", "%25", "%252e", "%252f", ";", ";x", "\\", "/", "api", "secret", "a", "%20", "%C3%B1", "-admin");
+
+  test("toda ruta aceptada, vista por el servidor, queda bajo /api/", async () => {
+    await fc.assert(
+      fc.asyncProperty(fc.array(piece, { maxLength: 8 }), async (parts) => {
+        const url = "https://docs.test/api/" + parts.join("");
+        if (!(await accepted(url))) return;
+        const view = serverView(new URL(url).pathname);
+        assert.ok(view.startsWith("/api/") || view === "/api", `${url} → ${view}`);
+      }),
+      params(2000),
+    );
   });
 });
