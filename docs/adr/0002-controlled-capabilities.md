@@ -55,7 +55,8 @@ untrusted code call into the host process.
    `privateData: true`.
 10. **`httpGet` comes in a separate change** with its own review: redirects, IP literals,
     DNS rebinding, proxies, decompression bombs and exfiltration through arguments each need
-    a defense and a test.
+    a defense and a test. *Update:* implemented; its attacks and defenses are listed in
+    THREAT-MODEL.md (H1–H10).
 
 ## Alternatives considered
 

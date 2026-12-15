@@ -15,7 +15,7 @@ verifiable record of everything they did.
 | Pillar | What it means | Status |
 |---|---|---|
 | **OS-level isolation** | Code runs in a separate process confined by the kernel (`nono`: Landlock, namespaces) or in a Firecracker microVM (`e2b`). No network, no host files, no host environment | ✅ Available |
-| **Controlled capabilities** | Agents get only the operations the caller grants, validated, limited and audited outside the sandbox, never a live channel into it | ✅ Available (`files.read`) · `httpGet` planned |
+| **Controlled capabilities** | Agents get only the operations the caller grants, validated, limited and audited outside the sandbox, never a live channel into it | ✅ Available (`files.read`, `http.get`) |
 | **Verifiable audit** | Every run and every agent turn is recorded in a SHA-256 hash chain; truncation is detectable with an external anchor | ✅ Available · external anchoring planned |
 
 Works as a library (`run()`, `runAgentTask()`) and a CLI, for JavaScript/TypeScript code and
@@ -166,6 +166,8 @@ await runAgentTask({
     maxCapabilityCalls: 5,
     capabilities: [
       readFiles({ root: "./data", extensions: [".json"] }), // files.read, confined to ./data
+      // http.get (HTTPS, exact hosts, no redirects, no private IPs): not together with
+      // readFiles in one task, that would be the lethal trifecta (see below)
       {
         name: "crm.find_customer",
         description: "Finds a customer by id",
@@ -189,6 +191,11 @@ The agent asks with a block like
 ```` ```capability {"name": "files.read", "args": {"path": "prices.json"}} ````. Every call is
 checked in order: granted → quota → arguments against the schema → approval → handler with
 timeout → JSON result within `maxResultBytes`, and recorded in the audit log as hashes.
+
+`httpGet({ allow: ["docs.nodejs.org"], paths: ["/api/"] })` gives the agent an `http.get`
+capability: HTTPS only to exact hosts, DNS resolved once and checked against private and
+reserved ranges, connection pinned to that IP, no redirects, no compression, no query string
+by default, content type and size caps, and a total timeout.
 
 **Lethal trifecta rule:** a policy whose capabilities together read private data
 (`privateData`), read content controlled by others (`untrustedContent`) and can send data out

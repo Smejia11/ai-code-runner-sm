@@ -4,6 +4,9 @@
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";
 import fc from "fast-check";
+import { createHttpGet, defaultBlockList, isBlockedAddress } from "../../dist/agent/capabilities/http-get.js";
+import { BlockList } from "node:net";
+import { posix } from "node:path";
 import { compileSchema, extractCode, fenceUntrusted, hasLethalTrifecta, parseReply, POLICY_BOUNDS, resolvePolicy, sanitizeOutput, validateArgs } from "../../dist/agent.js";
 
 const factor = Number(process.env.FUZZ_RUNS_FACTOR ?? "1");
@@ -206,6 +209,83 @@ describe("fuzz: regla de la tríada letal", () => {
         assert.equal(accepted, !trio || allow === true);
       }),
       params(1000),
+    );
+  });
+});
+
+// ---------------------------------------------------------------------------
+// httpGet: una IPv4 recibe el mismo veredicto en todas sus formas IPv6
+// ---------------------------------------------------------------------------
+
+
+describe("fuzz: isBlockedAddress", () => {
+  const bl = defaultBlockList();
+  test("::ffff:, 64:ff9b:: y 2002:: con una IPv4 privada se bloquean igual que la IPv4", () => {
+    fc.assert(
+      fc.property(fc.ipV4(), (ip) => {
+        const [a, b, c, d] = ip.split(".").map(Number);
+        const h1 = ((a << 8) | b).toString(16);
+        const h2 = ((c << 8) | d).toString(16);
+        const expected = isBlockedAddress(ip, bl);
+        for (const form of [`::ffff:${ip}`, `::ffff:${h1}:${h2}`, `64:ff9b::${ip}`, `64:ff9b::${h1}:${h2}`]) {
+          assert.equal(isBlockedAddress(form, bl), expected, `${form} vs ${ip}`);
+        }
+        // 6to4 lleva la IPv4 en los bits 16–47: si la IPv4 está bloqueada, la 2002:: también.
+        if (expected) assert.equal(isBlockedAddress(`2002:${h1}:${h2}::1`, bl), true, `2002 con ${ip}`);
+      }),
+      params(3000),
+    );
+  });
+
+  test("nunca lanza, con cualquier texto", () => {
+    fc.assert(fc.property(fc.oneof(fc.string(), fc.ipV6(), fc.ipV4Extended()), (s) => { assert.equal(typeof isBlockedAddress(s, bl), "boolean"); }), params(2000));
+  });
+});
+
+// ---------------------------------------------------------------------------
+// httpGet: con paths, ninguna URL aceptada sale del prefijo tal como la leería
+// un servidor (decodificando hasta dos veces, "\" como "/" y "..;" como "..").
+// ---------------------------------------------------------------------------
+
+
+describe("fuzz: httpGet paths", () => {
+  const reached = [];
+  const def = createHttpGet(
+    { allow: ["docs.test"], paths: ["/api/"] },
+    { lookup: async () => { reached.push(true); throw new Error("STOP"); }, blockList: new BlockList() },
+  );
+  const accepted = async (url) => {
+    reached.length = 0;
+    try {
+      await def.handler({ url }, { signal: new AbortController().signal });
+    } catch {
+      // "no se pudo resolver" significa que checkUrl la aceptó y llegó al DNS.
+    }
+    return reached.length > 0;
+  };
+  const serverView = (pathname) => {
+    let p = pathname;
+    for (let i = 0; i < 2; i++) {
+      try {
+        p = decodeURIComponent(p);
+      } catch {
+        break;
+      }
+    }
+    p = p.split(String.fromCharCode(92)).join("/").split("/").map((seg) => seg.replace(/;.*$/, "")).join("/");
+    return posix.normalize(p);
+  };
+  const piece = fc.constantFrom("..", ".", "%2e", "%2E", "%2f", "%2F", "%5c", "%25", "%252e", "%252f", ";", ";x", "\\", "/", "api", "secret", "a", "%20", "%C3%B1", "-admin");
+
+  test("toda ruta aceptada, vista por el servidor, queda bajo /api/", async () => {
+    await fc.assert(
+      fc.asyncProperty(fc.array(piece, { maxLength: 8 }), async (parts) => {
+        const url = "https://docs.test/api/" + parts.join("");
+        if (!(await accepted(url))) return;
+        const view = serverView(new URL(url).pathname);
+        assert.ok(view.startsWith("/api/") || view === "/api", `${url} → ${view}`);
+      }),
+      params(2000),
     );
   });
 });

@@ -43,7 +43,7 @@ gets a live channel to the host.
 - [x] `readFiles`: read-only capability confined to a directory.
 - [x] Attack tests: undeclared capabilities, out-of-allowlist arguments, quota exhaustion,
       injection through capability results.
-- [ ] **`httpGet`** in its own change: HTTPS only, exact host allowlist, no redirects, no IP
+- [x] **`httpGet`** in its own change: HTTPS only, exact host allowlist, no redirects, no IP
       literals, resolved-IP check against private ranges and pinned connection (DNS
       rebinding), proxy ignored, decompressed-size cap, total timeout.
 

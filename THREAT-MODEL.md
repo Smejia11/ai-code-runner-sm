@@ -162,6 +162,33 @@ run **in the orchestrator, never in the sandbox**: the agent requests a call as 
 | C7 | `files.read` escapes its root | Relative paths only, no `..` or empty segments, no hidden segments by default, real path inside the real `root`, final component opened with `O_NOFOLLOW` and `O_NONBLOCK`, regular files only, files with more than one hard link refused, reads capped at `maxBytes` | capabilities: readFiles attacks |
 | C8 | The audit reveals sensitive arguments or results | `capability_call` events store SHA-256 of the validated arguments and of the result, never their text | capabilities-loop: audit content |
 
+#### `http.get` (`httpGet({ allow })`)
+
+`httpGet` is the first capability that reaches the network, so it is reviewed on its own.
+It runs in the orchestrator; the sandboxed code still has no network.
+
+| # | Attack | Defense | Test |
+|---|---|---|---|
+| H1 | Reach a host that is not allowed | Exact host allowlist (no wildcards, no IPs in the list); `https:` only; no port; no user or password in the URL | `test/agent/http-get.test.mjs` |
+| H2 | Disguised IP literals (`2130706433`, `0x7f.1`, `[::ffff:127.0.0.1]`) | URLs are parsed with the WHATWG `URL` parser, which normalizes them to plain IPs, and IP literals are rejected | http-get: URL rules |
+| H3 | An allowed name that resolves to a private address (internal services, cloud metadata `169.254.169.254`) | DNS is resolved by the capability; if **any** returned address is loopback, private, link-local, CGNAT, documentation, multicast or reserved, or an IPv6 form embedding one (`::ffff:`, `64:ff9b::`, `2002::`), the request is not made | http-get: private addresses; fuzz: `isBlockedAddress` |
+| H4 | DNS rebinding (public on check, private on connect) | Resolved **once**; the connection goes to that IP, with SNI and certificate verification for the hostname, so a second resolution cannot change the destination | http-get: rebinding |
+| H5 | Redirect to a private or other host | Redirects are never followed; any 3xx is an error | http-get: redirects |
+| H6 | Decompression bomb | `Accept-Encoding: identity`; any other `Content-Encoding` is an error | http-get: compression |
+| H7 | Huge or endless response | `Content-Length` checked, body capped while reading (`maxBytes`), total timeout covering DNS, connect, TLS and body; the orchestrator's abort also cuts the request | http-get: size, slow, abort |
+| H8 | Proxy from the environment (`HTTPS_PROXY`, `NODE_USE_ENV_PROXY`) redirecting traffic | Requests use no agent (`agent: false`); a test runs with proxy variables set and checks the proxy is never contacted | http-get: proxy |
+| H9 | Exfiltration through the URL (query string, path) | No query string by default (`allowQuery`), optional path prefixes (`paths`), URL length cap; `httpGet` declares `untrustedContent` and `egress`, so combined with a `privateData` capability it triggers the lethal trifecta rule | http-get: URL rules, trifecta |
+| H10 | Non-text content | Content type allowlist (text, JSON, XML by default); only status 200 is accepted | http-get: status and type |
+| H11 | Escape `paths` with encodings the server decodes but the check does not (`%2F..%2F`, `%5C`, `%252e`, `..;/`) or a prefix without a segment boundary (`/api` → `/api-admin`) | With `paths`, encoded separators, dots, `%`, `;` and controls are rejected, `.`/`..` segments with parameters are rejected, and prefixes match whole segments. Raw spaces and control characters are rejected before parsing, since `URL` would drop them silently | http-get: paths bypasses; fuzz: server view of accepted paths |
+
+**Residual risks:** an allowed host is trusted to serve what you expect; if it is compromised
+or lets users publish content, its pages are untrusted content (which is why the trait is on
+by default). Exfiltration through the path of an allowed host is still possible unless you
+restrict `paths`. Without `paths`, encoded characters in the path are passed as they are,
+since any path of the host is allowed anyway. TLS trusts the system certificate store. With these Node versions the
+environment proxy is not used even by the default agent; `agent: false` is kept so that
+stays true if a future version or configuration applies it.
+
 **Residual risks:**
 
 - **Handlers are trusted code.** A capability you write runs with the orchestrator's
@@ -174,7 +201,6 @@ run **in the orchestrator, never in the sandbox**: the agent requests a call as 
   between the checks and the open. The agent itself cannot write to the host.
 - **Patterns are the caller's regular expressions.** They run on strings already capped by
   `maxLength`, but a catastrophic pattern can still be slow; keep patterns simple.
-- **`httpGet` is not available yet.** It will ship separately, with its own review.
 
 ### Residual risks (not prevented)
 
@@ -215,6 +241,8 @@ With `runAgentTask()`, it is also a vulnerability if a model reply or the progra
   quotas, or without the approval it requires;
 - make `files.read` return a file outside its root, a special file or a file over its size
   limit;
+- make `http.get` contact a host outside its allowlist, a private or reserved address, a
+  redirect target or a proxy, or return more than its size limit;
 - start a task whose capabilities form the lethal trifecta without `allowLethalTrifecta: true`.
 
 ## Not a vulnerability (out of scope)
