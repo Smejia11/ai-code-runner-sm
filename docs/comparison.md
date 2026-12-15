@@ -34,7 +34,7 @@ sandbox would give both layers.
 | Primary boundary | Node Permission Model + JS hardening (documented as defense in depth) | OS kernel (Landlock, namespaces) or microVM; Node `--permission` as an extra layer |
 | Network, files, `/tmp` | Denied by removing or attenuating Node APIs | Denied by the kernel (`--block-net`, Landlock, private `/tmp`) or the VM |
 | Memory limits | V8 resource limits; `ArrayBuffer`, WASM and native allocations are not covered | V8 heap (`--max-old-space-size`); same gaps with `nono`, hard limit with a microVM |
-| Startup cost | Low (a new worker per run) | Higher (spawns `nono` and `node`, or creates a microVM, per run) |
+| Startup cost | ~125 ms per run in our benchmark (worker plus hardening) | ~218 ms per run with `nono` (process plus sandbox setup); see Performance |
 | Host functions (controlled capabilities for the guest) | Yes, over an authenticated (HMAC) private channel | No |
 | Persistent sessions with messages | Yes | No: every run is one-shot |
 | Guest TypeScript | Erase-only type stripping | Node's built-in type stripping |
@@ -61,6 +61,28 @@ Use **`ai-code-runner-sm`** when:
 - you need an OS-level or VM boundary without building one yourself;
 - you want an agent loop with acceptance tests and an auditable record of every execution;
 - you are on Node.js 22 or 24.
+
+## Performance
+
+Measured with [bench/](../bench/README.md) on one machine (Linux, 2 vCPU, Node 26.8.1,
+`N=30`). Ratios matter more than absolute numbers.
+
+| | `secure-eval-worker` | `ai-code-runner-sm` (`nono`) |
+|---|---|---|
+| Trivial execution, p50 | 125 ms | 218 ms |
+| CPU-bound execution, p50 | 157 ms | 235 ms |
+| Throughput, 4 concurrent | 10.6 /s | 8.9 /s |
+| Host process memory growth | +70 MB | ~0 MB |
+
+- `secure-eval-worker` is about **1.7× faster per execution**, much less than a bare worker
+  thread would suggest: its startup reviews Node's capability surface and sets up an
+  authenticated channel every time.
+- `ai-code-runner-sm` keeps the host process flat: untrusted code runs in child processes.
+- About 100 ms of `ai-code-runner-sm`'s time is `nono` reading the whole `node` executable
+  before running it; `node` itself starts almost as fast inside the sandbox. Details in
+  [bench/README.md](../bench/README.md#where-ai-code-runner-sms-time-goes).
+- `secure-eval-worker` 0.2.0 refuses to start on Node 26.15.0 ("Unreviewed Node capability
+  surface"), by design: each new Node version needs its review. It ran on Node 26.8.1.
 
 ## What we can learn from it
 

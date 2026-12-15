@@ -1,0 +1,12 @@
+{
+  "name": "ai-code-runner-sm-bench",
+  "private": true,
+  "description": "Benchmark de ai-code-runner-sm frente a secure-eval-worker. No se publica.",
+  "type": "module",
+  "scripts": {
+    "bench": "node --no-warnings bench.mjs"
+  },
+  "dependencies": {
+    "secure-eval-worker": "0.2.0"
+  }
+}

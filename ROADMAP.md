@@ -20,6 +20,11 @@ Next:
 - [ ] **Admission control:** a process-wide cap on concurrent sandboxes, rejecting
       immediately with a stable error instead of queueing without bound.
 - [ ] **macOS in CI:** `nono` supports Seatbelt, but only Linux is tested today.
+- [ ] **Startup cost:** report upstream that `nono` 0.83 reads the whole executable before
+      running it (~100 ms of the ~218 ms per run for `node`; see `bench/README.md`).
+- [ ] **Narrow nono's system reads:** with `nono` alone, `/etc` and `/proc` are readable
+      (default `system_read_linux_core` group). Deny what Node does not need, if nono's
+      profiles allow it, so the OS layer does not depend on `node --permission` for these.
 - [ ] **Hard memory and process limits** for the local provider, if `nono` or the platform
       can enforce them (today only the V8 heap is capped; see THREAT-MODEL).
 

@@ -54,4 +54,16 @@ describe("nono sin la capa node --permission", { skip: nonoSkip }, () => {
     assert.equal(existsSync(target), false);
     assert.equal(verifyLog(logFile).valid, true);
   });
+  // Limitación conocida (THREAT-MODEL): nono por sí solo permite leer rutas del sistema
+  // (grupo system_read_linux_core: /etc, /usr/share, /proc). Este test lo deja a la vista:
+  // si un día falla, nono cambió y hay que actualizar el THREAT-MODEL.
+  test("limitación conocida: solo con nono, /etc y /proc/1 son legibles", { skip: process.platform !== "linux" ? "solo Linux" : false }, async () => {
+    const code = `const fs = require("node:fs");
+      for (const p of ["/etc/passwd", "/proc/1/cmdline"]) {
+        try { fs.readFileSync(p); console.log("LEGIBLE", p); } catch (e) { console.log("BLOCKED", p, e.code); }
+      }`;
+    const r = await run({ ...opts(), code });
+    assert.equal(r.status, "ok", r.stderr);
+    assert.match(r.stdout, /LEGIBLE \/etc\/passwd/, "nono ya bloquea /etc: actualiza el THREAT-MODEL y convierte este test en uno de ataque");
+  });
 });

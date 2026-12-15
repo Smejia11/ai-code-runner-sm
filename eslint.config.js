@@ -2,7 +2,7 @@ import js from "@eslint/js";
 import tseslint from "typescript-eslint";
 
 export default tseslint.config(
-  { ignores: ["dist/", "coverage/", "node_modules/"] },
+  { ignores: ["dist/", "coverage/", "node_modules/", "bench/node_modules/"] },
   js.configs.recommended,
   ...tseslint.configs.recommended,
   // El orquestador nunca ejecuta código por su cuenta: todo pasa por run().
@@ -24,7 +24,7 @@ export default tseslint.config(
     },
   },
   {
-    files: ["test/**/*.mjs", "examples/**/*.mjs", "scripts/**/*.js", "eslint.config.js"],
-    languageOptions: { globals: { process: "readonly", console: "readonly", fetch: "readonly", AbortSignal: "readonly", AbortController: "readonly", Buffer: "readonly", setTimeout: "readonly", setInterval: "readonly", clearInterval: "readonly", URL: "readonly" } },
+    files: ["test/**/*.mjs", "examples/**/*.mjs", "bench/**/*.mjs", "scripts/**/*.js", "eslint.config.js"],
+    languageOptions: { globals: { process: "readonly", console: "readonly", fetch: "readonly", AbortSignal: "readonly", AbortController: "readonly", Buffer: "readonly", setTimeout: "readonly", setInterval: "readonly", clearInterval: "readonly", URL: "readonly", performance: "readonly" } },
   },
 );

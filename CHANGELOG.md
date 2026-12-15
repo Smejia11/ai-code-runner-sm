@@ -1,5 +1,13 @@
 # Changelog
 
+## Sin publicar
+
+- **Benchmark** frente a secure-eval-worker en `bench/` (reproducible, con resultados y
+  metodología). Resumen en `docs/comparison.md`.
+- **Hallazgo documentado:** solo con nono, el código puede leer rutas del sistema (`/etc`,
+  `/proc`). Con las capas por defecto, `node --permission` las bloquea. Nuevo test de ataque
+  para `/etc`, `/proc` y `/sys`, y un test que mantiene visible la limitación de nono solo.
+
 ## 0.4.0 — 2026-12-15
 
 Primera versión con los tres pilares: aislamiento de sistema operativo, capacidades
