@@ -62,6 +62,27 @@ Next:
       the history without trusting the host that wrote it.
 - [x] Capability calls included in the audit chain (with pillar 2).
 
+## Road to 1.0
+
+`1.0.0` will mean: the public API is stable (breaking it requires `2.0.0`) and the project is
+fit for production use within its documented threat model. It ships when **all** of these
+are true, not on a date:
+
+- [ ] **Stable API:** no breaking change for at least two months, and the README marks which
+      exports are stable and which are experimental.
+- [ ] **External security review:** at least one person outside the project has tried to
+      break the sandbox, the agent loop and the capabilities, and every finding is fixed or
+      documented.
+- [ ] **Real usage:** feedback from at least one user outside the project.
+- [ ] **Admission control** and **macOS in CI** (pillar 1).
+- [ ] **`ai-runner audit verify`** and external anchoring (pillar 3).
+- [ ] **OpenSSF Best Practices badge** (passing).
+- [ ] **Dependency risk accepted:** `nono` pinned and its version policy documented (it is
+      still 0.x), with the fallback (`e2b`) tested.
+
+Until then, minor versions (`0.x`) may still include breaking changes, always listed in the
+CHANGELOG.
+
 ## Not planned
 
 - An in-process sandbox based on `worker_threads`, `vm` or JavaScript hardening as the
