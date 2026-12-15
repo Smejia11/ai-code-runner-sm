@@ -98,6 +98,49 @@ ai-runner test sum.test.mjs other.test.mjs --memory 128 --json
 
 Exit codes: `0` ok · `1` failed · `2` timeout or limit · `3` sandbox error · `64` usage.
 
+## AI agent loop (`ai-code-runner-sm/agent`)
+
+`runAgentTask()` lets a model write code, runs it in the sandbox, sends the cleaned output
+back and lets the model fix it, until it succeeds or hits a limit. The model only returns
+text: it has no tools, cannot change the policy and cannot touch the log.
+
+```js
+import { runAgentTask, getTaskHistory } from "ai-code-runner-sm/agent";
+
+const result = await runAgentTask({
+  instruction: "Export a function slugify(text) that turns a title into a URL slug.",
+  agent: myAgent, // any object with { provider, model, generate(turn, signal) → Promise<string> }
+  policy: {
+    provider: "nono",            // or "e2b"; "local-unsafe" is rejected
+    maxIterations: 4,
+    limits: { timeoutMs: 5_000, memoryMb: 128, maxOutputBytes: 100_000 },
+    // Your tests: the model never sees or edits them. The code is saved as ./solution.mjs
+    acceptanceTests: { "slugify.test.mjs": "import { slugify } from './solution.mjs'; /* … */" },
+  },
+});
+// { status: "succeeded", iterations: [{ executionId, parentExecutionId, codeSha256, status, … }],
+//   finalCode, auditHead, auditFile }
+
+getTaskHistory(logDir, result.taskId, { expectedHead: result.auditHead });
+```
+
+- **Adapters:** the package ships no model SDK. `ScriptedAgent` (fixed replies) is included
+  for tests; `examples/` has Anthropic and OpenAI-compatible adapters built on `fetch`, and
+  `examples/agent-demo.mjs`. The examples are tested with a mocked `fetch`, not against the
+  live APIs.
+- **Status:** `succeeded`, `max_iterations`, `no_progress` (same code twice), `agent_error`,
+  `rejected` (the optional `approve()` gate said no), `timeout` (`maxTotalMs`) or
+  `sandbox_error`.
+- **Audit:** every turn goes to `agent-audit.jsonl` with its own hash chain: task, execution
+  and parent execution ids, model, SHA-256 of the code (never the code), sandbox provider,
+  limits, status, duration and a short cleaned stderr excerpt.
+- **Limits of the design:** prompt injection through program output is reduced (cleaned,
+  capped, delimited with a random nonce), not prevented. Without acceptance tests,
+  "succeeded" only means exit code 0. Details in [THREAT-MODEL.md](./THREAT-MODEL.md#agent-orchestrator-ai-code-runner-smagent).
+
+`run()` also accepts `files` (extra modules next to `code` or `testFiles`, no paths), which is
+how acceptance tests import the generated `solution.mjs`.
+
 ## How it works
 
 1. A fresh temporary work directory is created with the code or test files.
@@ -124,7 +167,10 @@ npm run test:fuzz   # property-based fuzzing with fast-check (a few seconds)
 Sandbox tests: `test/attacks.test.mjs` (each attack must fail and must prove it ran),
 `test/benign.test.mjs` (no false positives) and `test/defense-in-depth.test.mjs`
 (nono blocks on its own with `node --permission` disabled). `test/fuzz/` checks the input
-validation, the result classification and the log with generated inputs.
+validation, the result classification and the log with generated inputs. `test/agent/`
+covers the agent loop: unit tests, the loop inside nono, adversarial tests (host attacks
+from generated code, prompt injection, policy changes, faked results, audit tampering,
+failing or hanging adapters) and the example adapters with a mocked `fetch`.
 
 See [SECURITY.md](./SECURITY.md) to report vulnerabilities and [AGENTS.md](./AGENTS.md)
 for AI agents contributing to this repo.

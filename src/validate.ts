@@ -8,6 +8,18 @@ import type { ExecutionOutcome, LimitHit, Limits, ResolvedLimits, RunOptions, Ru
  */
 export const TEST_FILE = /^\w[\w.-]*\.test\.(?:mjs|cjs|js|ts|mts|cts)$/;
 
+/**
+ * Nombres de archivos extra (`files`): sin rutas, sin "-" al inicio y con una
+ * extensión que el runtime sabe cargar.
+ */
+export const SUPPORT_FILE = /^\w[\w.-]*\.(?:mjs|cjs|js|ts|mts|cts|json)$/;
+
+/** Máximo de archivos extra por ejecución. */
+export const MAX_SUPPORT_FILES = 50;
+
+/** Archivos que escribe el runner: ningún archivo del usuario puede pisarlos. */
+const RESERVED_FILES = new Set(["__aicr_boot.cjs", "main.js", "main.ts"]);
+
 export const DEFAULT_LIMITS: ResolvedLimits = {
   timeoutMs: 10_000,
   memoryMb: 256,
@@ -71,6 +83,19 @@ export function validateOptions(opts: RunOptions): ResolvedLimits {
       if (basename(n) !== n || !TEST_FILE.test(n)) {
         throw new TypeError(`nombre de archivo de test inválido: ${n} (usa algo como "suma.test.mjs", sin rutas)`);
       }
+    }
+  }
+  if (opts.files !== undefined) {
+    if (opts.files === null || typeof opts.files !== "object") throw new TypeError("files debe ser un objeto nombre → contenido");
+    const names = Object.keys(opts.files);
+    if (names.length > MAX_SUPPORT_FILES) throw new TypeError(`files admite como máximo ${MAX_SUPPORT_FILES} archivos`);
+    const testNames = new Set(Object.keys(opts.testFiles ?? {}));
+    for (const n of names) {
+      if (basename(n) !== n || !SUPPORT_FILE.test(n) || RESERVED_FILES.has(n)) {
+        throw new TypeError(`nombre de archivo inválido en files: ${n} (usa algo como "solution.mjs", sin rutas)`);
+      }
+      if (testNames.has(n)) throw new TypeError(`${n} aparece en testFiles y en files`);
+      if (typeof opts.files[n] !== "string") throw new TypeError(`el contenido de files["${n}"] debe ser un string`);
     }
   }
   if (opts.provider === "local-unsafe" && opts.allowUnsafe !== true) {

@@ -51,7 +51,8 @@ export async function run(opts: RunOptions): Promise<RunResult> {
     process.emitWarning(msg, { code: "AICR_UNSAFE_PROVIDER" });
   }
 
-  const files: Record<string, string> = { [BOOT_FILE]: BOOT_SOURCE };
+  // Primero los archivos extra; los del runner van después para que nada los pise.
+  const files: Record<string, string> = { ...opts.files, [BOOT_FILE]: BOOT_SOURCE };
   let mode: "code" | "test";
   let entryFiles: string[];
   if (opts.testFiles) {

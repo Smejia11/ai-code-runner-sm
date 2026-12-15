@@ -11,6 +11,10 @@
     ".": {
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
+    },
+    "./agent": {
+      "types": "./dist/agent.d.ts",
+      "import": "./dist/agent.js"
     }
   },
   "bin": {
@@ -31,8 +35,8 @@
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "lint": "npm run check:deps && eslint .",
-    "test": "npm run build && node --test --test-concurrency=1 'test/*.test.mjs'",
-    "coverage": "npm run build && node --test --test-concurrency=1 --experimental-test-coverage --test-coverage-include=dist/** --test-coverage-lines=80 'test/*.test.mjs'",
+    "test": "npm run build && node --test --test-concurrency=1 'test/*.test.mjs' 'test/agent/*.test.mjs'",
+    "coverage": "npm run build && node --test --test-concurrency=1 --experimental-test-coverage --test-coverage-include=dist/** --test-coverage-lines=80 'test/*.test.mjs' 'test/agent/*.test.mjs'",
     "check:deps": "node scripts/check-dependencies.js",
     "prepack": "npm run build",
     "test:fuzz": "npm run build && node --test --test-concurrency=1 'test/fuzz/*.test.mjs'"

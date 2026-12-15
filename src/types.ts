@@ -20,6 +20,12 @@ export interface RunOptions {
   code?: string;
   /** Archivos de test para `node --test` (nombre → contenido). Excluyente con `code`. */
   testFiles?: Record<string, string>;
+  /**
+   * Archivos extra que se copian al directorio de trabajo junto a `code` o
+   * `testFiles` (nombre → contenido), por ejemplo el módulo que importan los
+   * tests: `{ "solution.mjs": "export const suma = …" }`. Sin rutas.
+   */
+  files?: Record<string, string>;
   language?: Language;
   limits?: Limits;
   provider: ProviderName;

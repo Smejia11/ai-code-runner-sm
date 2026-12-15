@@ -1,5 +1,24 @@
 # Changelog
 
+## Sin publicar
+
+- **Ciclo de agentes de IA** en un punto de entrada nuevo, `ai-code-runner-sm/agent`:
+  `runAgentTask()` hace generar → ejecutar → analizar → corregir hasta tener éxito o llegar
+  a un límite (`maxIterations`, `maxTotalMs`, `agentTimeoutMs`, código repetido).
+  - El modelo solo devuelve texto: no tiene herramientas, no cambia la política (validada
+    y congelada) y no escribe el log.
+  - El código se ejecuta solo con `run()` en `nono` o `e2b`; `local-unsafe` se rechaza.
+  - Tests de aceptación del usuario (`policy.acceptanceTests`) para decidir el éxito.
+  - La salida vuelve al modelo saneada, recortada, con los valores de `policy.env`
+    ocultos y delimitada con un nonce aleatorio.
+  - Auditoría con cadena de hashes propia (`agent-audit.jsonl`): guarda el SHA-256 del
+    código, no el código. `getTaskHistory()` verifica la cadena antes de leer.
+  - Compuerta humana opcional `approve(code, info)`.
+  - `ScriptedAgent` para tests; adaptadores de ejemplo para Anthropic y APIs compatibles
+    con OpenAI en `examples/` (con `fetch`, sin SDK, fuera del paquete).
+- `run()` acepta `files`: módulos extra junto a `code` o `testFiles`, sin rutas.
+- Sin cambios en la API existente.
+
 ## 0.2.0 — 2026-12-14
 
 **Cambio que puede romper:** `run()` y el CLI rechazan con `TypeError` (CLI: código 64)

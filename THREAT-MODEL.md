@@ -102,6 +102,62 @@ found four issues, fixed in the same change, each with a regression test:
 - truncating the end of the log was not detectable (now documented, and detectable with
   `expectedHead`).
 
+## Agent orchestrator (`ai-code-runner-sm/agent`)
+
+`runAgentTask()` runs a loop: an AI model writes code, `run()` executes it in the sandbox,
+the cleaned output goes back to the model, and the model writes a new version, until it
+succeeds or hits a limit. Design record: [docs/adr/0001-agent-orchestrator.md](./docs/adr/0001-agent-orchestrator.md).
+
+```
+caller (trusted) ── instruction + policy + agent ──▶ orchestrator (trusted, host process)
+                                                        │   ▲ text reply (UNTRUSTED)
+                                                        ▼   │
+                                                     model adapter ──▶ AI provider API
+                                                        │
+                              code (UNTRUSTED) ──▶ run() ──▶ [ sandbox: nono / e2b ]
+                                                        │
+                                append-only audit log ◀─┘  (outside the sandbox)
+```
+
+### Additional assets and trust boundaries
+
+| Trusted | Untrusted |
+|---|---|
+| The caller, the instruction, the policy and the acceptance tests | The model's reply: any text, any number of code blocks, any claims |
+| The orchestrator process, which holds the model API keys | The code extracted from the reply |
+| The adapter code (it runs in the orchestrator process) | The program output that goes back to the model |
+
+The model has **no tools**: it can only return text. It cannot execute code, read files,
+change the policy or write the log, because none of those capabilities are exposed to it.
+
+### What can go wrong, and what we do
+
+| # | Threat | Mitigation | Test |
+|---|---|---|---|
+| A1 | Generated code attacks the host (files, env, network, `/tmp`, the audit log) | Code only runs through `run()` with `nono` or `e2b`; `local-unsafe` is rejected. ESLint forbids `child_process`, `vm`, `worker_threads`, `cluster`, `eval` and `new Function` in `src/agent/`, and a test checks the built files | `test/agent/adversarial.test.mjs`, `test/agent/unit.test.mjs` |
+| A2 | The model (or text injected into it) tries to change the policy | The policy is validated, copied and frozen before the first turn; the reply is only parsed for one code block. Turns given to the model are frozen copies. Mutating the caller's policy object mid-task has no effect | adversarial: policy, frozen turn |
+| A3 | Prompt injection through stdout/stderr | Output is cleaned (ANSI, C0/C1 controls, bidi and zero-width characters removed), capped (`maxFeedbackBytes`) and wrapped between markers with a random nonce that the content cannot contain; the system prompt says it is data | adversarial: injection; fuzz: `fenceUntrusted`, `sanitizeOutput` |
+| A4 | The model games "success" | With `acceptanceTests`, success requires the **caller's** tests to pass; the model never sees or edits them | `test/agent/loop.test.mjs` |
+| A5 | The code fakes a result (prints `ok`, a start marker or a log line) | Status comes from the runner's classification and exit code, never from output; the log is written only by the orchestrator | adversarial: fake success |
+| A6 | Secrets reach the model or the log | The sandbox gets no host variables. Values in `policy.env` are redacted from output before it goes to the model or the log. The log stores SHA-256 hashes of the code and the instruction, never their text. Adapter API keys are only sent in request headers | adversarial: redaction, audit content; `test/agent/examples.test.mjs` |
+| A7 | Runaway loop or cost | `maxIterations`, `maxTotalMs`, `agentTimeoutMs` (the orchestrator stops waiting even if the adapter ignores the abort signal), and the loop stops if the model repeats code with the same hash | loop: limits; adversarial: hanging agent |
+| A8 | Audit log tampering | Separate hash chain (`agent-audit.jsonl`); `getTaskHistory()` verifies it before reading and fails if it is not intact; `auditHead` detects truncation or rewrites | adversarial: audit integrity |
+
+### Residual risks (not prevented)
+
+- **Prompt injection cannot be fully prevented.** Cleaning and delimiting reduce it, but a
+  model can still follow instructions in the output. What it can do as a result is limited
+  to writing different code, which runs under the same sandbox and the same frozen policy.
+- **The instruction is sent to the model provider.** Do not put secrets in it.
+- **`policy.env` values are passed to the code**, and redaction only covers exact matches of
+  values of 4 characters or more; encoded forms (base64, split strings) are not redacted.
+  Do not put secrets in `policy.env`.
+- **Adapters run in the orchestrator process** with its permissions and its API keys. A
+  malicious adapter is out of scope; the examples in `examples/` are not part of the package.
+- **One writer per log directory.** Two processes writing the same `agent-audit.jsonl` at the
+  same time can break the chain (detected, not prevented).
+- **Without acceptance tests**, `succeeded` only means the program exited with code 0.
+
 ## What is a vulnerability here
 
 A vulnerability is any way for code passed in `code` or `testFiles`, using the `nono` or
@@ -113,6 +169,15 @@ A vulnerability is any way for code passed in `code` or `testFiles`, using the `
   when a limit was hit or the sandbox failed;
 - modify, delete, duplicate or reorder log entries without `verifyLog()` detecting it, or
   truncate or rewrite the log without `verifyLog(file, { expectedHead })` detecting it.
+
+With `runAgentTask()`, it is also a vulnerability if a model reply or the program output can:
+
+- make the orchestrator execute code outside `run()` or with a provider or limits other
+  than the caller's policy;
+- change the policy, the acceptance tests or the audit log;
+- make the task report `succeeded` when the code failed or the acceptance tests did not pass;
+- get the orchestrator's environment variables (for example model API keys) into the
+  sandbox, the model prompt or the audit log.
 
 ## Not a vulnerability (out of scope)
 
