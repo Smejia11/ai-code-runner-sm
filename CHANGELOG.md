@@ -7,6 +7,10 @@
 - **Hallazgo documentado:** solo con nono, el código puede leer rutas del sistema (`/etc`,
   `/proc`). Con las capas por defecto, `node --permission` las bloquea. Nuevo test de ataque
   para `/etc`, `/proc` y `/sys`, y un test que mantiene visible la limitación de nono solo.
+- **Rendimiento:** `appendLog` lee solo el final del log para encadenar la entrada nueva.
+  Antes leía el archivo completo en cada ejecución, así que el costo crecía con el log
+  (0,75 ms con 1 000 entradas, 4,6 ms con 10 000; cuadrático en total). Ahora es constante
+  (~0,03 ms con 50 000 entradas). Encontrado al medir memoria en ejecuciones largas.
 
 ## 0.4.0 — 2026-12-15
 
