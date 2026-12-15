@@ -20,6 +20,16 @@ describe("CLI", () => {
     assert.match(r.stdout, /Uso:/);
   });
 
+  test("un límite inválido sale con 64 sin ejecutar nada", () => {
+    const f = join(dir, "noop.js");
+    writeFileSync(f, "console.log('no debería correr')");
+    for (const flag of [["--memory", "abc"], ["--max-output", "0"], ["--timeout", "99999999999999999999s"]]) {
+      const r = cli(["run", f, ...flag, ...unsafe]);
+      assert.equal(r.status, 64, `${flag.join(" ")}: ${r.stderr}`);
+      assert.doesNotMatch(r.stdout, /no debería correr/);
+    }
+  });
+
   test("run devuelve 0 cuando el código termina bien", () => {
     const f = join(dir, "ok.js");
     writeFileSync(f, "console.log('hola')");

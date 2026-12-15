@@ -77,6 +77,7 @@ jobs:
           npm run lint
           npm run typecheck
           npm test
+          npm run test:fuzz
 
       # Autenticación con npm trusted publishing (OIDC, vía id-token: write):
       # no hay ningún token de npm guardado en el repositorio.

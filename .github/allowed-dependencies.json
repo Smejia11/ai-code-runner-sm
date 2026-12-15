@@ -17,6 +17,10 @@
       "repository": "https://github.com/eslint/eslint",
       "reason": "Linter del proyecto. Licencia MIT."
     },
+    "fast-check": {
+      "repository": "https://github.com/dubzzz/fast-check",
+      "reason": "Pruebas de fuzzing basadas en propiedades (test/fuzz), solo desarrollo. Licencia MIT; publicado con provenance."
+    },
     "typescript": {
       "repository": "https://github.com/microsoft/TypeScript",
       "reason": "Compilador de src/ a dist/ y chequeo de tipos. Licencia Apache-2.0."

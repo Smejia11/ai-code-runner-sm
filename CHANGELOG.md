@@ -1,5 +1,21 @@
 # Changelog
 
+## Sin publicar
+
+- **Fuzzing** con [fast-check](https://fast-check.dev) en `test/fuzz/` sobre la validación,
+  la clasificación del resultado y el log. Corre en cada PR y, con 50 veces más casos,
+  cada semana (`.github/workflows/fuzz.yml`).
+- Correcciones de lo que encontró el fuzzing:
+  - Se rechazan nombres de test que empiezan con `-` (como `--.test.mjs`), que `node`
+    leería como una opción.
+  - Los límites se validan: deben ser enteros dentro de su rango. Antes, valores como
+    `maxOutputBytes: NaN` o `Infinity` desactivaban el límite de salida en silencio, y
+    `timeoutMs` por encima de 2^31 − 1 hacía que el timeout saltara en 1 ms.
+  - `verifyLog()` ya no lanza con líneas mal formadas (`null`, sin `entry`): devuelve
+    `valid: false`. `appendLog()` no encadena sobre un log corrupto.
+  - `verifyLog()` acepta `{ expectedHead }` y devuelve `head`, para detectar un log
+    truncado o reescrito. Sin ese ancla no se puede detectar, y ahora está documentado.
+
 ## 0.1.1 — 2026-12-14
 
 - Primera versión publicada desde GitHub Actions con **trusted publishing** (OIDC),

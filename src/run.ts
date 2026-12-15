@@ -1,23 +1,18 @@
 import { randomUUID } from "node:crypto";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
-import { basename, join } from "node:path";
+import { join } from "node:path";
 import { appendLog } from "./log.js";
 import { BOOT_FILE, BOOT_SOURCE } from "./node-args.js";
 import { E2BProvider } from "./providers/e2b.js";
 import { LocalUnsafeProvider } from "./providers/local-unsafe.js";
 import { NonoProvider } from "./providers/nono.js";
-import type { ExecutionOutcome, LimitHit, ProviderName, ResolvedLimits, RunOptions, RunResult, RunStatus, SandboxProvider } from "./types.js";
+import { classify, validateOptions } from "./validate.js";
+import type { ExecutionOutcome, ProviderName, ResolvedLimits, RunOptions, RunResult, SandboxProvider } from "./types.js";
 
-export const DEFAULT_LIMITS: ResolvedLimits = {
-  timeoutMs: 10_000,
-  memoryMb: 256,
-  maxOutputBytes: 1024 * 1024,
-};
+export { DEFAULT_LIMITS } from "./validate.js";
 
 export const defaultLogDir = () => join(homedir(), ".ai-code-runner", "logs");
-
-const TEST_FILE = /^[\w.-]+\.test\.(?:mjs|cjs|js|ts|mts|cts)$/;
 
 function providerFor(name: ProviderName): SandboxProvider {
   switch (name) {
@@ -32,32 +27,10 @@ function providerFor(name: ProviderName): SandboxProvider {
   }
 }
 
-function validate(opts: RunOptions) {
-  const hasCode = typeof opts.code === "string";
-  const hasTests = opts.testFiles !== undefined;
-  if (hasCode === hasTests) throw new TypeError("indica exactamente uno: code o testFiles");
-  if (hasTests) {
-    const names = Object.keys(opts.testFiles ?? {});
-    if (names.length === 0) throw new TypeError("testFiles está vacío");
-    for (const n of names) {
-      if (basename(n) !== n || !TEST_FILE.test(n)) {
-        throw new TypeError(`nombre de archivo de test inválido: ${n} (usa algo como "suma.test.mjs", sin rutas)`);
-      }
-    }
-  }
-  if (opts.provider === "local-unsafe" && opts.allowUnsafe !== true) {
-    throw new Error("local-unsafe NO aísla el código: pásalo solo en desarrollo y con allowUnsafe: true");
-  }
+function validate(opts: RunOptions): ResolvedLimits {
+  const limits = validateOptions(opts);
   providerFor(opts.provider);
-}
-
-function classify(o: ExecutionOutcome): { status: RunStatus; limitHit: LimitHit } {
-  if (o.timedOut) return { status: "timeout", limitHit: "time" };
-  if (o.outputExceeded) return { status: "resource_limit", limitHit: "output" };
-  if (/heap out of memory|Allocation failed/i.test(o.stderr)) return { status: "resource_limit", limitHit: "memory" };
-  if (o.sandboxFailed) return { status: "sandbox_error", limitHit: null };
-  if (o.exitCode === 0) return { status: "ok", limitHit: null };
-  return { status: "failed", limitHit: null };
+  return limits;
 }
 
 /**
@@ -66,8 +39,7 @@ function classify(o: ExecutionOutcome): { status: RunStatus; limitHit: LimitHit 
  * Un timeout, un límite o un fallo del sandbox nunca se reporta como "ok".
  */
 export async function run(opts: RunOptions): Promise<RunResult> {
-  validate(opts);
-  const limits: ResolvedLimits = { ...DEFAULT_LIMITS, ...opts.limits };
+  const limits = validate(opts);
   const language = opts.language ?? "js";
   const logId = randomUUID();
   const logFile = join(opts.logDir ?? defaultLogDir(), "runs.jsonl");

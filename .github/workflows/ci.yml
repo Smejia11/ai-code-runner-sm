@@ -86,3 +86,8 @@ jobs:
 
       - name: Coverage (mínimo 80 % de líneas)
         run: npm run coverage
+
+      # Propiedades con fast-check sobre validación y log (unos segundos).
+      # Un fallo imprime la semilla: reprodúcela con FUZZ_SEED=<semilla> npm run test:fuzz.
+      - name: Fuzz (fast-check)
+        run: npm run test:fuzz

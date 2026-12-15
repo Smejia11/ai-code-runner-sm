@@ -17,6 +17,29 @@ describe("validación de entrada", () => {
     await assert.rejects(run({ provider: "nono", testFiles: { "/etc/x.test.mjs": "" } }), /nombre de archivo/);
   });
 
+  // Hallazgos del fuzzing (test/fuzz): casos mínimos que fast-check encontró.
+  test("rechaza nombres que empiezan con '-' (node los leería como opción)", async () => {
+    await assert.rejects(run({ provider: "nono", testFiles: { "--.test.mjs": "" } }), /nombre de archivo/);
+    await assert.rejects(run({ provider: "nono", testFiles: { "-x.test.mjs": "" } }), /nombre de archivo/);
+  });
+
+  test("rechaza límites que desactivaban o rompían el límite en silencio", async () => {
+    const bad = [
+      { maxOutputBytes: 0 },
+      { maxOutputBytes: NaN },
+      { maxOutputBytes: Infinity },
+      { timeoutMs: NaN },
+      { timeoutMs: 2 ** 31 },
+      { timeoutMs: 1.5 },
+      { timeoutMs: null },
+      { memoryMb: "256" },
+      { memoryMb: -1 },
+    ];
+    for (const limits of bad) {
+      await assert.rejects(run({ provider: "nono", code: "1", limits }), TypeError, JSON.stringify(limits));
+    }
+  });
+
   test("rechaza un proveedor desconocido", async () => {
     await assert.rejects(run({ provider: "docker", code: "1" }), /proveedor/);
   });
@@ -52,6 +75,35 @@ describe("log append-only con cadena de hashes", () => {
     const lines = readFileSync(file, "utf8").trim().split("\n");
     writeFileSync(file, [lines[0], lines[2]].join("\n") + "\n");
     assert.equal(verifyLog(file).valid, false);
+  });
+
+  // Hallazgos del fuzzing: verifyLog lanzaba en vez de reportar el log como inválido.
+  test("una línea con forma inválida es valid: false, sin lanzar", () => {
+    for (const raw of ["null", "[]", "42", '"x"', '{"prev":"0","hash":"0"}', "{}"]) {
+      const file = join(tempLogDir(), "runs.jsonl");
+      appendLog(file, { event: "a" });
+      writeFileSync(file, readFileSync(file, "utf8") + raw + "\n");
+      const r = verifyLog(file);
+      assert.equal(r.valid, false, raw);
+      assert.match(r.error, /formato inválido/);
+    }
+  });
+
+  test("appendLog no encadena sobre un log corrupto", () => {
+    const file = join(tempLogDir(), "runs.jsonl");
+    writeFileSync(file, "null\n");
+    assert.throws(() => appendLog(file, { event: "a" }), /corrupto/);
+  });
+
+  test("truncar el final solo se detecta con el último hash guardado aparte", () => {
+    const file = join(tempLogDir(), "runs.jsonl");
+    appendLog(file, { event: "a" });
+    const head = appendLog(file, { event: "b" });
+    assert.equal(verifyLog(file, { expectedHead: head }).head, head);
+    const [first] = readFileSync(file, "utf8").trim().split("\n");
+    writeFileSync(file, first + "\n");
+    assert.equal(verifyLog(file).valid, true);
+    assert.equal(verifyLog(file, { expectedHead: head }).valid, false);
   });
 });
 

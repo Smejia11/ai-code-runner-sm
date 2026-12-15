@@ -19,7 +19,7 @@ empirical validation (every protection has an attack test).
 | Writing outside the work dir, including the host's `/tmp` | Kernel, nono, Node.js or Firecracker vulnerabilities |
 | Child processes, workers, addons, WASI | Prompt injection in the output: treat output as data |
 | Infinite loops, heap exhaustion, output floods | |
-| Editing or deleting the execution log (detected by `verifyLog`) | |
+| Editing or deleting the execution log (detected by `verifyLog`) | Truncating or rewriting the log, unless you keep the last hash elsewhere (`expectedHead`) |
 
 Details in [THREAT-MODEL.md](./THREAT-MODEL.md).
 
@@ -61,8 +61,17 @@ await run({
   testFiles: { "sum.test.mjs": "import {test} from 'node:test'; /* … */" },
 });
 
-verifyLog(`${defaultLogDir()}/runs.jsonl`); // { valid: true, entries: 2 }
+verifyLog(`${defaultLogDir()}/runs.jsonl`); // { valid: true, entries: 2, head: "…" }
 ```
+
+Limits must be integers within these ranges, or `run()` throws a `TypeError` before running
+anything: `timeoutMs` 1–2 147 483 647, `memoryMb` 16–1 048 576, `maxOutputBytes`
+1–268 435 456 (256 MiB).
+
+The hash chain detects edited, deleted or reordered entries, but whoever can write the log
+file can also cut its end or recompute every hash. To detect that, store the last hash that
+`appendLog` returns (or `verifyLog(...).head`) somewhere the code cannot write, and pass it
+back: `verifyLog(file, { expectedHead })`.
 
 `status` is one of `ok`, `failed`, `timeout`, `resource_limit` or `sandbox_error`.
 A timeout, a limit or a sandbox failure is never reported as `ok`.
@@ -95,11 +104,14 @@ npm ci --ignore-scripts
 npm run lint && npm run typecheck
 npm test            # sandbox tests are skipped with a reason if nono can't run
 npm run coverage
+npm run test:fuzz   # property-based fuzzing with fast-check (a few seconds)
+# Longer search / replay a failure: FUZZ_RUNS_FACTOR=50 FUZZ_SEED=<seed> npm run test:fuzz
 ```
 
 Sandbox tests: `test/attacks.test.mjs` (each attack must fail and must prove it ran),
 `test/benign.test.mjs` (no false positives) and `test/defense-in-depth.test.mjs`
-(nono blocks on its own with `node --permission` disabled).
+(nono blocks on its own with `node --permission` disabled). `test/fuzz/` checks the input
+validation, the result classification and the log with generated inputs.
 
 See [SECURITY.md](./SECURITY.md) to report vulnerabilities and [AGENTS.md](./AGENTS.md)
 for AI agents contributing to this repo.
