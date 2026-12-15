@@ -1,6 +1,6 @@
 {
   "name": "ai-code-runner-sm",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "description": "Run AI-generated JavaScript/TypeScript code and tests inside layered sandboxes (nono, microVM) with time, output and memory limits and a tamper-evident log.",
   "license": "MIT",
   "author": "Santiago Mejía",
