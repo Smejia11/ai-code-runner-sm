@@ -148,3 +148,39 @@ describe("proveedor e2b", () => {
     assert.equal(r.status, "sandbox_error");
   });
 });
+
+// appendLog lee solo el final del archivo (antes leía el log completo en cada entrada).
+describe("appendLog: lectura desde el final", () => {
+  test("encadena bien con líneas más grandes que el bloque de lectura y en los bordes de bloque", () => {
+    const file = join(tempLogDir(), "runs.jsonl");
+    // Tamaños alrededor de 64 KiB para caer justo antes, en y después del borde.
+    for (const size of [10, 65_000, 65_536, 70_000, 200_000, 5]) appendLog(file, { size, data: "x".repeat(size) });
+    const r = verifyLog(file);
+    assert.equal(r.valid, true, r.error);
+    assert.equal(r.entries, 6);
+  });
+
+  test("tolera saltos de línea extra al final", () => {
+    const file = join(tempLogDir(), "runs.jsonl");
+    appendLog(file, { a: 1 });
+    writeFileSync(file, readFileSync(file, "utf8") + "\n\n\n");
+    appendLog(file, { a: 2 });
+    assert.equal(verifyLog(file).valid, true);
+    assert.equal(verifyLog(file).entries, 2);
+  });
+
+  test("su costo no depende del tamaño del log", () => {
+    const file = join(tempLogDir(), "runs.jsonl");
+    appendLog(file, { inicio: true });
+    const valid = readFileSync(file, "utf8");
+    // 48 MiB de relleno antes de la última línea válida: leerlo entero tardaría cientos de ms.
+    writeFileSync(file, "x".repeat(48 * 1024 * 1024) + "\n" + valid);
+    const started = performance.now();
+    for (let i = 0; i < 20; i++) appendLog(file, { i });
+    const perCall = (performance.now() - started) / 20;
+    assert.ok(perCall < 20, `appendLog tardó ${perCall.toFixed(1)} ms por llamada con un log de 48 MiB`);
+    const lines = readFileSync(file, "utf8").trim().split("\n");
+    const [prev, last] = lines.slice(-2).map((l) => JSON.parse(l));
+    assert.equal(last.prev, prev.hash);
+  });
+});
