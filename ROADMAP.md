@@ -30,16 +30,22 @@ allowlisted domain, reading files from one directory, or a business function), a
 else. Capabilities run in the orchestrator, **outside the sandbox**; generated code never
 gets a live channel to the host.
 
-- [ ] **ADR 0002:** design, threats and interfaces, approved before any code.
-- [ ] Capabilities declared in the policy, with an argument schema, per-capability limits
+- [x] **ADR 0002:** design, threats and interfaces, approved before any code.
+- [x] Capabilities declared in the policy, with an argument schema, per-capability limits
       and quotas.
-- [ ] Agents request capability calls as structured data, never as code.
-- [ ] Every call validated, optionally approved by a human, executed by the orchestrator
+- [x] Agents request capability calls as structured data, never as code.
+- [x] Every call validated, optionally approved by a human, executed by the orchestrator
       and audited (capability, hash of arguments, hash of result, status).
-- [ ] Results passed to generated code as input files in its work directory, not through
+- [x] Results passed to generated code as input files in its work directory, not through
       the network.
-- [ ] Attack tests: undeclared capabilities, out-of-allowlist arguments, quota exhaustion,
+- [x] Lethal trifecta rule: private data + untrusted content + egress rejected unless
+      explicitly allowed.
+- [x] `readFiles`: read-only capability confined to a directory.
+- [x] Attack tests: undeclared capabilities, out-of-allowlist arguments, quota exhaustion,
       injection through capability results.
+- [ ] **`httpGet`** in its own change: HTTPS only, exact host allowlist, no redirects, no IP
+      literals, resolved-IP check against private ranges and pinned connection (DNS
+      rebinding), proxy ignored, decompressed-size cap, total timeout.
 
 ## Pillar 3: Verifiable audit
 
@@ -54,7 +60,7 @@ Next:
       the agent ran, code hashes, capabilities used, results).
 - [ ] **External anchoring:** export or sign the head of the chain so a third party can verify
       the history without trusting the host that wrote it.
-- [ ] Capability calls included in the audit chain (with pillar 2).
+- [x] Capability calls included in the audit chain (with pillar 2).
 
 ## Not planned
 

@@ -1,5 +1,23 @@
 # Changelog
 
+## Sin publicar
+
+- **Capacidades controladas** para agentes (ADR 0002): operaciones que quien llama otorga
+  en `policy.capabilities` y que corren en el orquestador, nunca en el sandbox.
+  - El agente las pide con un bloque ```` ```capability ```` (JSON); una respuesta es
+    código o una petición, nunca las dos.
+  - Cada llamada pasa por: otorgada → cuota → argumentos contra el esquema → aprobación
+    (`approveCapability`) → handler con timeout → resultado JSON acotado.
+  - Validador de argumentos propio, sin dependencias (`compileSchema`, `validateArgs`).
+  - **Regla de la tríada letal:** una política que junta datos privados, contenido no
+    confiable y salida de datos se rechaza salvo `allowLethalTrifecta: true`.
+  - Los resultados vuelven al modelo saneados y delimitados, y llegan al código como
+    `./capability-results.json`. Solo los mensajes de `CapabilityError` llegan al modelo.
+  - Auditoría `capability_call` con hashes de argumentos y resultado.
+  - `readFiles({ root })`: capacidad `files.read` de solo lectura confinada a un directorio.
+- `AgentTurn` incluye `turn`, `capabilities` y `capabilityCallsLeft`; `AgentTaskResult`
+  incluye `capabilityCalls`. Cambios que solo agregan.
+
 ## 0.3.0 — 2026-12-15
 
 - **Ciclo de agentes de IA** en un punto de entrada nuevo, `ai-code-runner-sm/agent`:

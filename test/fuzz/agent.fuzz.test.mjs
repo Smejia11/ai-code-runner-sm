@@ -4,7 +4,7 @@
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";
 import fc from "fast-check";
-import { extractCode, fenceUntrusted, POLICY_BOUNDS, resolvePolicy, sanitizeOutput } from "../../dist/agent.js";
+import { compileSchema, extractCode, fenceUntrusted, hasLethalTrifecta, parseReply, POLICY_BOUNDS, resolvePolicy, sanitizeOutput, validateArgs } from "../../dist/agent.js";
 
 const factor = Number(process.env.FUZZ_RUNS_FACTOR ?? "1");
 const seed = process.env.FUZZ_SEED === undefined ? undefined : Number(process.env.FUZZ_SEED);
@@ -116,6 +116,96 @@ describe("fuzz: resolvePolicy", () => {
         }
       }),
       params(3000),
+    );
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Capacidades (ADR 0002)
+// ---------------------------------------------------------------------------
+
+
+describe("fuzz: validateArgs", () => {
+  const field = fc.oneof(
+    fc.record({ type: fc.constant("string"), maxLength: fc.integer({ min: 0, max: 12 }), enum: fc.option(fc.uniqueArray(fc.string({ maxLength: 4 }), { minLength: 1, maxLength: 3 }), { nil: undefined }), pattern: fc.option(fc.constantFrom("[a-z]*", "\\d+", "a|b", ".*"), { nil: undefined }) }, { requiredKeys: ["type", "maxLength"] }),
+    fc.record({ type: fc.constantFrom("integer", "number"), minimum: fc.option(fc.integer({ min: -50, max: 0 }), { nil: undefined }), maximum: fc.option(fc.integer({ min: 1, max: 50 }), { nil: undefined }) }, { requiredKeys: ["type"] }),
+    fc.record({ type: fc.constant("boolean") }),
+  );
+  const schemaArb = fc
+    .dictionary(fc.stringMatching(/^[a-z]{1,6}$/), field, { minKeys: 1, maxKeys: 4 })
+    .chain((properties) => fc.subarray(Object.keys(properties)).map((required) => ({ type: "object", properties, required })));
+  const anyValue = fc.oneof(fc.string({ maxLength: 15 }), fc.integer({ min: -100, max: 100 }), fc.double(), fc.boolean(), fc.constantFrom(null, undefined, NaN, Infinity, [], {}, 2 ** 60));
+
+  // Comprobación independiente de lo que el validador promete.
+  const satisfies = (f, v) => {
+    if (f.type === "boolean") return typeof v === "boolean";
+    if (f.type === "string") {
+      if (typeof v !== "string" || [...v].length > f.maxLength) return false;
+      if (f.enum && !f.enum.includes(v)) return false;
+      if (f.pattern && !new RegExp(`^(?:${f.pattern})$`, "u").test(v)) return false;
+      return true;
+    }
+    if (typeof v !== "number" || !Number.isFinite(v)) return false;
+    if (f.type === "integer" && !Number.isSafeInteger(v)) return false;
+    return (f.minimum === undefined || v >= f.minimum) && (f.maximum === undefined || v <= f.maximum);
+  };
+
+  test("si acepta, cada valor cumple su campo, están los obligatorios y no hay extras; nunca lanza", () => {
+    fc.assert(
+      fc.property(schemaArb, fc.dictionary(fc.stringMatching(/^[a-z]{1,6}$/), anyValue, { maxKeys: 5 }), (schema, args) => {
+        const compiled = compileSchema(schema, "fuzz");
+        const r = validateArgs(compiled, args);
+        if (!r.ok) return;
+        assert.deepEqual(Object.keys(r.value).sort(), Object.keys(args).sort());
+        for (const req of schema.required) assert.ok(Object.hasOwn(r.value, req));
+        for (const [k, v] of Object.entries(r.value)) assert.ok(satisfies(schema.properties[k], v), `${k}=${String(v)}`);
+      }),
+      params(3000),
+    );
+  });
+});
+
+describe("fuzz: parseReply", () => {
+  test("nunca lanza; una petición de capacidad viene de un único bloque ```capability", () => {
+    const pieces = fc.oneof(hostileText, fc.constantFrom("```capability", '{"name":"files.read","args":{"path":"a"}}', "{", "}", '"name"', "```js", "```"));
+    fc.assert(
+      fc.property(fc.array(pieces, { maxLength: 12 }).map((p) => p.join("\n")), (reply) => {
+        const r = parseReply(reply, 1000);
+        assert.ok(["code", "capability", "invalid"].includes(r.kind));
+        if (r.kind === "capability") {
+          assert.equal((reply.match(/^\s*```capability\s*$/gm) ?? []).length, 1);
+          assert.equal(typeof r.name, "string");
+          assert.ok(r.name.length > 0 && r.name.length <= 64);
+        }
+        if (r.kind === "code") assert.ok(Buffer.byteLength(r.code, "utf8") <= 1000);
+      }),
+      params(3000),
+    );
+  });
+});
+
+describe("fuzz: regla de la tríada letal", () => {
+  test("una política se acepta si y solo si no junta los tres rasgos o hay opt-in explícito", () => {
+    const traits = fc.record({ privateData: fc.boolean(), untrustedContent: fc.boolean(), egress: fc.boolean() }, { requiredKeys: [] });
+    fc.assert(
+      fc.property(fc.array(traits, { maxLength: 5 }), fc.option(fc.boolean(), { nil: undefined }), (list, allow) => {
+        const capabilities = list.map((t, i) => ({
+          name: `c${i}.x`,
+          description: "d",
+          parameters: { type: "object", properties: {} },
+          handler: async () => null,
+          traits: t,
+        }));
+        const trio = hasLethalTrifecta(capabilities.map((c) => ({ traits: c.traits })));
+        let accepted = true;
+        try {
+          resolvePolicy({ provider: "nono", capabilities, allowLethalTrifecta: allow });
+        } catch {
+          accepted = false;
+        }
+        assert.equal(accepted, !trio || allow === true);
+      }),
+      params(1000),
     );
   });
 });
