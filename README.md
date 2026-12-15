@@ -42,9 +42,10 @@ empirical validation (every protection has an attack test).
 
 Details in [THREAT-MODEL.md](./THREAT-MODEL.md).
 How it compares with an in-process option like `secure-eval-worker`: [docs/comparison.md](./docs/comparison.md).
-In a [benchmark](./bench/README.md#conclusion) it adds about 90 ms per execution over that
-in-process option (218 ms vs 125 ms p50), a small cost next to the seconds each model call
-takes, in exchange for an operating-system boundary and a host process that does not grow.
+In a [benchmark](./bench/README.md#conclusion) it adds a fixed 50–90 ms per execution over
+that in-process option (4% fewer executions per second with 8 concurrent, 8% more time on a
+400 ms computation), a small cost next to the seconds each model call takes, in exchange for
+an operating-system boundary.
 
 ## Capability → recommended isolation
 

@@ -72,11 +72,14 @@ Measured with [bench/](../bench/README.md) on one machine (Linux, 2 vCPU, Node 2
 | Trivial execution, p50 | 125 ms | 218 ms |
 | CPU-bound execution, p50 | 157 ms | 235 ms |
 | Throughput, 4 concurrent | 10.6 /s | 8.9 /s |
-| Host process memory growth | +70 MB | ~0 MB |
+| Throughput, 8 concurrent | 9.6 /s | 9.2 /s |
+| Host process memory | +38 MB once, then flat (no leak) | ~0 MB |
 
 - `secure-eval-worker` is about **1.7× faster per execution**, much less than a bare worker
   thread would suggest: its startup reviews Node's capability surface and sets up an
   authenticated channel every time.
+- The gap is a fixed startup cost: with 400 ms of real work it is 8%, and with 8 concurrent
+  executions 4%.
 - `ai-code-runner-sm` keeps the host process flat: untrusted code runs in child processes.
 - About 100 ms of `ai-code-runner-sm`'s time is `nono` reading the whole `node` executable
   before running it; `node` itself starts almost as fast inside the sandbox. Details in
