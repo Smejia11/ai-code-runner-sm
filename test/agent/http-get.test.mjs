@@ -112,20 +112,21 @@ describe("httpGet contra un servidor HTTPS local", { skip }, () => {
     cert = readFileSync(join(dir, "cert.pem"));
     server = createServer({ key: readFileSync(join(dir, "key.pem")), cert }, (req, res) => {
       hits.push({ path: req.url, host: req.headers.host, servername: req.socket.servername, encoding: req.headers["accept-encoding"] });
-      // Map y no un objeto: una ruta como /constructor o /toString no puede llegar a Object.prototype.
-      const routes = new Map(Object.entries({
-        "/ok": () => { res.writeHead(200, { "content-type": "text/plain; charset=utf-8" }); res.end("hola desde docs.test"); },
-        "/json": () => { res.writeHead(200, { "content-type": "application/json" }); res.end('{"a":1}'); },
-        "/redirect": () => { res.writeHead(302, { location: `https://docs.test:${port}/ok` }); res.end(); },
-        "/meta-redirect": () => { res.writeHead(301, { location: "http://169.254.169.254/latest/meta-data/" }); res.end(); },
-        "/404": () => { res.writeHead(404, { "content-type": "text/plain" }); res.end("no"); },
-        "/png": () => { res.writeHead(200, { "content-type": "image/png" }); res.end(Buffer.alloc(10)); },
-        "/gzip": () => { res.writeHead(200, { "content-type": "text/plain", "content-encoding": "gzip" }); res.end(gzipSync("x".repeat(100_000))); },
-        "/big": () => { res.writeHead(200, { "content-type": "text/plain" }); let n = 0; const t = setInterval(() => { res.write("y".repeat(512)); if (++n > 20) { clearInterval(t); res.end(); } }, 5); },
-        "/big-declared": () => { res.writeHead(200, { "content-type": "text/plain", "content-length": "10000000" }); res.write("z"); },
-        "/slow": () => { res.writeHead(200, { "content-type": "text/plain" }); const t = setInterval(() => res.write("."), 300); res.on("close", () => clearInterval(t)); },
-      }));
-      (routes.get(req.url.split("?")[0]) ?? (() => { res.writeHead(200, { "content-type": "text/plain" }); res.end("ruta " + req.url); }))();
+      // switch explícito: la ruta de la petición nunca elige qué función se llama
+      // (CodeQL js/unvalidated-dynamic-method-call).
+      switch (req.url.split("?")[0]) {
+        case "/ok": { res.writeHead(200, { "content-type": "text/plain; charset=utf-8" }); res.end("hola desde docs.test"); break; }
+        case "/json": { res.writeHead(200, { "content-type": "application/json" }); res.end('{"a":1}'); break; }
+        case "/redirect": { res.writeHead(302, { location: `https://docs.test:${port}/ok` }); res.end(); break; }
+        case "/meta-redirect": { res.writeHead(301, { location: "http://169.254.169.254/latest/meta-data/" }); res.end(); break; }
+        case "/404": { res.writeHead(404, { "content-type": "text/plain" }); res.end("no"); break; }
+        case "/png": { res.writeHead(200, { "content-type": "image/png" }); res.end(Buffer.alloc(10)); break; }
+        case "/gzip": { res.writeHead(200, { "content-type": "text/plain", "content-encoding": "gzip" }); res.end(gzipSync("x".repeat(100_000))); break; }
+        case "/big": { res.writeHead(200, { "content-type": "text/plain" }); let n = 0; const t = setInterval(() => { res.write("y".repeat(512)); if (++n > 20) { clearInterval(t); res.end(); } }, 5); break; }
+        case "/big-declared": { res.writeHead(200, { "content-type": "text/plain", "content-length": "10000000" }); res.write("z"); break; }
+        case "/slow": { res.writeHead(200, { "content-type": "text/plain" }); const t = setInterval(() => res.write("."), 300); res.on("close", () => clearInterval(t)); break; }
+        default: res.writeHead(200, { "content-type": "text/plain" }); res.end("ruta " + req.url);
+      }
     });
     await new Promise((r) => server.listen(0, "127.0.0.1", r));
     port = server.address().port;
