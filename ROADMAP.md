@@ -1,0 +1,63 @@
+# Roadmap
+
+`ai-code-runner-sm` aims to be a **secure execution engine for AI agents**, built on three
+pillars. It does not try to harden Node.js from the inside: the boundary is the operating
+system (or a microVM), and everything an agent does on the world is explicit, authorized
+and auditable.
+
+Security fixes and regressions always come before new features. Every item ships with its
+threat-model update and attack tests, and nothing is described as available until it is
+implemented and tested.
+
+## Pillar 1: OS-level isolation
+
+**Available:** `nono` provider (Landlock and Linux namespaces: no network, private `/tmp`, no
+host files or environment), `e2b` provider (Firecracker microVM without internet access),
+time, V8 heap and output limits, process-group kill, `node --permission` as an extra layer.
+
+Next:
+
+- [ ] **Admission control:** a process-wide cap on concurrent sandboxes, rejecting
+      immediately with a stable error instead of queueing without bound.
+- [ ] **macOS in CI:** `nono` supports Seatbelt, but only Linux is tested today.
+- [ ] **Hard memory and process limits** for the local provider, if `nono` or the platform
+      can enforce them (today only the V8 heap is capped; see THREAT-MODEL).
+
+## Pillar 2: Controlled capabilities
+
+**Goal:** agents can use operations the caller grants (for example an HTTP GET to an
+allowlisted domain, reading files from one directory, or a business function), and nothing
+else. Capabilities run in the orchestrator, **outside the sandbox**; generated code never
+gets a live channel to the host.
+
+- [ ] **ADR 0002:** design, threats and interfaces, approved before any code.
+- [ ] Capabilities declared in the policy, with an argument schema, per-capability limits
+      and quotas.
+- [ ] Agents request capability calls as structured data, never as code.
+- [ ] Every call validated, optionally approved by a human, executed by the orchestrator
+      and audited (capability, hash of arguments, hash of result, status).
+- [ ] Results passed to generated code as input files in its work directory, not through
+      the network.
+- [ ] Attack tests: undeclared capabilities, out-of-allowlist arguments, quota exhaustion,
+      injection through capability results.
+
+## Pillar 3: Verifiable audit
+
+**Available:** SHA-256 hash chains for every run (`runs.jsonl`) and every agent turn
+(`agent-audit.jsonl`); `verifyLog()` detects edits, deletions and reordering, and with an
+external anchor (`expectedHead`) also truncation and rewrites. The log stores hashes of code
+and instructions, not their text.
+
+Next:
+
+- [ ] **`ai-runner audit verify`:** a CLI that checks a log and prints a per-task report (what
+      the agent ran, code hashes, capabilities used, results).
+- [ ] **External anchoring:** export or sign the head of the chain so a third party can verify
+      the history without trusting the host that wrote it.
+- [ ] Capability calls included in the audit chain (with pillar 2).
+
+## Not planned
+
+- An in-process sandbox based on `worker_threads`, `vm` or JavaScript hardening as the
+  security boundary. See [docs/comparison.md](./docs/comparison.md) for projects that focus on that.
+- Bundling model SDKs. Adapters stay as examples built on `fetch`.

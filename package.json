@@ -1,7 +1,7 @@
 {
   "name": "ai-code-runner-sm",
   "version": "0.2.0",
-  "description": "Run AI-generated JavaScript/TypeScript code and tests inside layered sandboxes (nono, microVM) with time, output and memory limits and a tamper-evident log.",
+  "description": "Secure execution engine for AI agents: runs AI-generated JavaScript/TypeScript with OS-level isolation (nono, microVM), resource limits and a verifiable audit log.",
   "license": "MIT",
   "author": "Santiago Mejía",
   "type": "module",
@@ -46,13 +46,15 @@
     "url": "git+https://github.com/Smejia11/ai-code-runner-sm.git"
   },
   "keywords": [
+    "ai-agents",
     "sandbox",
-    "ai",
+    "secure-execution",
     "llm",
+    "code-execution",
     "security",
-    "nono",
+    "audit",
     "landlock",
-    "code-execution"
+    "nono"
   ],
   "peerDependencies": {
     "@e2b/code-interpreter": "^2.9.1"
