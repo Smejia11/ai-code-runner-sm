@@ -112,7 +112,8 @@ describe("httpGet contra un servidor HTTPS local", { skip }, () => {
     cert = readFileSync(join(dir, "cert.pem"));
     server = createServer({ key: readFileSync(join(dir, "key.pem")), cert }, (req, res) => {
       hits.push({ path: req.url, host: req.headers.host, servername: req.socket.servername, encoding: req.headers["accept-encoding"] });
-      const routes = {
+      // Map y no un objeto: una ruta como /constructor o /toString no puede llegar a Object.prototype.
+      const routes = new Map(Object.entries({
         "/ok": () => { res.writeHead(200, { "content-type": "text/plain; charset=utf-8" }); res.end("hola desde docs.test"); },
         "/json": () => { res.writeHead(200, { "content-type": "application/json" }); res.end('{"a":1}'); },
         "/redirect": () => { res.writeHead(302, { location: `https://docs.test:${port}/ok` }); res.end(); },
@@ -123,8 +124,8 @@ describe("httpGet contra un servidor HTTPS local", { skip }, () => {
         "/big": () => { res.writeHead(200, { "content-type": "text/plain" }); let n = 0; const t = setInterval(() => { res.write("y".repeat(512)); if (++n > 20) { clearInterval(t); res.end(); } }, 5); },
         "/big-declared": () => { res.writeHead(200, { "content-type": "text/plain", "content-length": "10000000" }); res.write("z"); },
         "/slow": () => { res.writeHead(200, { "content-type": "text/plain" }); const t = setInterval(() => res.write("."), 300); res.on("close", () => clearInterval(t)); },
-      };
-      (routes[req.url.split("?")[0]] ?? (() => { res.writeHead(200, { "content-type": "text/plain" }); res.end("ruta " + req.url); }))();
+      }));
+      (routes.get(req.url.split("?")[0]) ?? (() => { res.writeHead(200, { "content-type": "text/plain" }); res.end("ruta " + req.url); }))();
     });
     await new Promise((r) => server.listen(0, "127.0.0.1", r));
     port = server.address().port;
@@ -173,6 +174,12 @@ describe("httpGet contra un servidor HTTPS local", { skip }, () => {
     }
     assert.deepEqual(lookups, []);
     assert.equal(hits.length, 0);
+  });
+
+  test("el servidor de prueba no despacha rutas heredadas de Object.prototype", async () => {
+    for (const path of ["/constructor", "/toString", "/__proto__"]) {
+      assert.equal((await get(make(), `https://docs.test${path}`)).body, `ruta ${path}`);
+    }
   });
 
   test("prefijos de ruta y query opcionales", async () => {
