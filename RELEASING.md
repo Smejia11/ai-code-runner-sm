@@ -19,7 +19,8 @@ de npm guardados en el repositorio.
 ## Cada versión
 
 1. En una rama, sube la versión: `npm version patch|minor|major --no-git-tag-version`,
-   actualiza el CHANGELOG si lo hay y abre un PR. Merge con squash cuando pase todo.
+   actualiza el CHANGELOG y la versión del **badge de Socket** en el README
+   (`badge.socket.dev/npm/package/ai-code-runner-sm/X.Y.Z`), y abre un PR. Merge con squash cuando pase todo.
 2. En GitHub, **Releases → Draft a new release**, tag `vX.Y.Z` (igual a `package.json`)
    sobre `main`, y **Publish release**.
 3. Aprueba el deployment del environment `Npm` cuando lo pida.
