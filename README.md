@@ -1,5 +1,12 @@
 # ai-code-runner-sm
 
+[![CI](https://github.com/Smejia11/ai-code-runner-sm/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Smejia11/ai-code-runner-sm/actions/workflows/ci.yml)
+[![CodeQL](https://github.com/Smejia11/ai-code-runner-sm/actions/workflows/codeql.yml/badge.svg?branch=main)](https://github.com/Smejia11/ai-code-runner-sm/actions/workflows/codeql.yml)
+[![Fuzz](https://github.com/Smejia11/ai-code-runner-sm/actions/workflows/fuzz.yml/badge.svg)](https://github.com/Smejia11/ai-code-runner-sm/actions/workflows/fuzz.yml)
+[![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/Smejia11/ai-code-runner-sm/badge)](https://scorecard.dev/viewer/?uri=github.com/Smejia11/ai-code-runner-sm)
+[![npm](https://img.shields.io/npm/v/ai-code-runner-sm)](https://www.npmjs.com/package/ai-code-runner-sm)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue)](./LICENSE)
+
 Run **untrusted, AI-generated** JavaScript/TypeScript code and `node:test` files inside
 layered sandboxes, with time, memory and output limits and a tamper-evident log.
 
@@ -7,7 +14,8 @@ Built applying the OpenSSF course *Finding and Fixing Vulnerabilities Using AI* 
 isolation matched to capability, defense in depth, logging the AI can't alter, and
 empirical validation (every protection has an attack test).
 
-> **Status:** 0.1.0, not yet published to npm. Linux is the tested platform.
+> **Status:** 0.x, published on npm with [provenance](https://docs.npmjs.com/generating-provenance-statements).
+> Linux is the tested platform. The API may still change between minor versions.
 
 ## What it protects — and what it doesn't
 
@@ -44,6 +52,10 @@ Details in [THREAT-MODEL.md](./THREAT-MODEL.md).
   Code then runs in E2B's cloud.
 
 ## Usage
+
+```bash
+npm i ai-code-runner-sm
+```
 
 ```js
 import { run, verifyLog, defaultLogDir } from "ai-code-runner-sm";
