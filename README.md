@@ -8,8 +8,18 @@
 [![npm](https://img.shields.io/npm/v/ai-code-runner-sm)](https://www.npmjs.com/package/ai-code-runner-sm)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](./LICENSE)
 
-Run **untrusted, AI-generated** JavaScript/TypeScript code and `node:test` files inside
-layered sandboxes, with time, memory and output limits and a tamper-evident log.
+**Secure execution engine for AI agents.** It runs code written by AI models behind an
+operating-system boundary, lets agents iterate on it without touching the host, and keeps a
+verifiable record of everything they did.
+
+| Pillar | What it means | Status |
+|---|---|---|
+| **OS-level isolation** | Code runs in a separate process confined by the kernel (`nono`: Landlock, namespaces) or in a Firecracker microVM (`e2b`). No network, no host files, no host environment | ✅ Available |
+| **Controlled capabilities** | Agents get only the operations the caller grants, validated, limited and audited outside the sandbox, never a live channel into it | 🧭 Planned ([ROADMAP](./ROADMAP.md)) |
+| **Verifiable audit** | Every run and every agent turn is recorded in a SHA-256 hash chain; truncation is detectable with an external anchor | ✅ Available · external anchoring planned |
+
+Works as a library (`run()`, `runAgentTask()`) and a CLI, for JavaScript/TypeScript code and
+`node:test` files, with time, memory and output limits.
 
 Built applying the OpenSSF course *Finding and Fixing Vulnerabilities Using AI* (LFD126):
 isolation matched to capability, defense in depth, logging the AI can't alter, and
