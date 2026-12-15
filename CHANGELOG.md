@@ -1,6 +1,10 @@
 # Changelog
 
-## Sin publicar
+## 0.4.0 — 2026-12-15
+
+Primera versión con los tres pilares: aislamiento de sistema operativo, capacidades
+controladas y auditoría verificable. Sin cambios que rompan la API.
+
 
 - **`httpGet({ allow })`**: capacidad `http.get`, GET por HTTPS a hosts exactos.
   - Solo `https:`, sin puerto, sin usuario ni contraseña, sin IPs literales (incluidas las
@@ -31,6 +35,7 @@
   - `readFiles({ root })`: capacidad `files.read` de solo lectura confinada a un directorio.
 - `AgentTurn` incluye `turn`, `capabilities` y `capabilityCallsLeft`; `AgentTaskResult`
   incluye `capabilityCalls`. Cambios que solo agregan.
+- `ROADMAP.md`: criterios públicos para la versión 1.0.
 
 ## 0.3.0 — 2026-12-15
 
