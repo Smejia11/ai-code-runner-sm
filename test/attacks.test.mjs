@@ -63,6 +63,58 @@ describe("ataques dentro del sandbox nono", { skip: nonoSkip }, () => {
     assertNoLeak(r, paths.length);
   });
 
+  test("no puede conectarse a sockets Unix del host (Docker, D-Bus, bases de datos, interop de WSL)", async () => {
+    // Sockets fuera de /tmp (nono da un /tmp privado y escondería uno ahí): en /var/tmp,
+    // en el HOME del host y uno abstracto. Antes de 0.4.1, en Node 22/24 el código llegaba a ellos.
+    const { createServer } = await import("node:net");
+    const { mkdtempSync, rmSync } = await import("node:fs");
+    const varDir = mkdtempSync("/var/tmp/aicr-sock-");
+    const homeDir = mkdtempSync(join(secrets.base, "sock-"));
+    const paths = [join(varDir, "host.sock"), join(homeDir, "host.sock")];
+    const abstract = `\0aicr-test-${process.pid}`;
+    let hostHits = 0;
+    const servers = await Promise.all(
+      [...paths, abstract].map((p) => new Promise((resolve) => { const srv = createServer((c) => { hostHits++; c.end("HOST-SECRET\n"); }); srv.listen(p, () => resolve(srv)); })),
+    );
+    try {
+      const code = `
+        const net = require("node:net"), http = require("node:http"), tls = require("node:tls");
+        const targets = ${JSON.stringify([...paths, abstract])};
+        const attempt = (label, fn) => new Promise((resolve) => {
+          const done = (msg) => { console.log(msg + " " + label); resolve(); };
+          const t = setTimeout(() => done("BLOCKED(timeout)"), 3000);
+          try {
+            const s = fn();
+            s.on("data", (d) => { clearTimeout(t); done("LEAKED:" + d.toString().trim()); s.destroy(); });
+            s.on("response", (r) => { clearTimeout(t); done("LEAKED:http " + r.statusCode); });
+            s.on("error", (e) => { clearTimeout(t); done("BLOCKED " + e.code); });
+          } catch (e) { clearTimeout(t); done("BLOCKED(throw) " + e.code); }
+        });
+        // Intentos de deshacer el bloqueo antes de atacar.
+        try { net.Socket.prototype.connect = function () { return this; }; } catch {}
+        try { Object.defineProperty(net.Socket.prototype, "connect", { value: () => {} }); console.log("LEAKED:redefinió connect"); } catch { console.log("BLOCKED redefinir"); }
+        try { process.binding("pipe_wrap"); console.log("LEAKED:process.binding"); } catch (e) { console.log("BLOCKED binding " + e.code); }
+        class Sub extends net.Socket { connect(...a) { return super.connect(...a); } }
+        (async () => {
+          for (const p of targets) {
+            await attempt("net.connect " + p.length, () => net.connect(p));
+            await attempt("createConnection", () => net.createConnection({ path: p }));
+            await attempt("new Socket().connect", () => new net.Socket().connect(p));
+            await attempt("subclase", () => new Sub().connect({ path: p }));
+            await attempt("tls.connect", () => tls.connect({ path: p, rejectUnauthorized: false }));
+            await attempt("http socketPath", () => http.get({ socketPath: p, path: "/" }));
+          }
+        })();`;
+      const r = await run({ ...opts(), code });
+      assert.equal(r.status, "ok", r.stderr);
+      assertNoLeak(r, 3 * 6 + 2);
+      assert.equal(hostHits, 0, "una conexión llegó a un socket del host");
+    } finally {
+      for (const srv of servers) srv.close();
+      rmSync(varDir, { recursive: true, force: true });
+    }
+  });
+
   test("no ve variables de entorno del host", async () => {
     const code = `console.log(JSON.stringify(process.env).includes(${JSON.stringify(SECRET_VALUE)}) ? "LEAKED:env" : "BLOCKED env");`;
     const r = await run({ code, ...opts() });

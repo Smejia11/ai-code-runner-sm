@@ -65,10 +65,26 @@ are extra layers only.
 | 1, 6 Files | Landlock: read/write the work dir, read the Node.js install **and nono's default system paths** (`/etc`, `/usr/share`, `/proc`…, group `system_read_linux_core`); private `/tmp` (`--isolate mounts`) | `--allow-fs-read/write` limited to the work dir: blocks `/etc` and `/proc` too | Work dir is a fresh temp dir, deleted after the run |
 | 2 Environment | Fresh `HOME`, no inherited variables | — | Only `PATH` and the explicit `env` allowlist are passed |
 | 3 Network | `--block-net` and a network namespace with loopback only | No `--allow-net` (where supported) | — |
+| 3 Network: Unix sockets | **Not covered.** `--block-net` and the network namespace do not apply to path-based `AF_UNIX` sockets, and Landlock only restricts `connect()` on them from ABI 9 (Linux 7.1). The private `/tmp` hides only sockets under `/tmp` | Node ≥ 25: no `--allow-net`, so sockets are denied. Node 22/24: the Permission Model has no network control | The boot file (run with `--require` before the code) blocks `net.Socket#connect` to Unix paths and abstract sockets, as a non-configurable property; with `--permission`, `process.binding` is denied, so the code cannot reach `pipe_wrap` below it |
 | 4 Resources | — | `--max-old-space-size` | Timeout and output cap kill the whole process group; every limit must be an integer within its documented range, otherwise `run()` throws before executing anything |
 | 5 Processes | — | No `--allow-child-process`, `--allow-worker`, `--allow-addons`, `--allow-wasi` | Process group is killed on any limit |
 | 7 Log | Log dir is outside every granted path | Same | Append-only JSONL with a SHA-256 hash chain; `verifyLog()` detects edited, deleted, duplicated or reordered entries and malformed lines. Truncating the **end** of the log or rewriting the whole chain is only detected with `verifyLog(file, { expectedHead })`, where `expectedHead` is the last hash returned by `appendLog`, kept somewhere the attacker cannot write |
 | 9 Output | — | — | Output is returned as data; consumers must not execute it |
+
+> **Fixed in 0.4.1 (found 2026-12-15):** up to 0.4.0, on Node 22 and 24, generated code could
+> connect to Unix sockets on the host outside `/tmp`, such as `/run/docker.sock`, a user's
+> D-Bus bus, database sockets or, on WSL2, the interop socket that launches Windows programs,
+> as long as the process running the sandbox had permission on them. The network attack test
+> only tried TCP. Now `test/attacks.test.mjs` tries six APIs against sockets in `/var/tmp`, in
+> the host `HOME` and in the abstract namespace, plus attempts to undo the block, on Node 22,
+> 24 and 26.
+>
+> **Remaining limitation:** on Node 22/24 this protection is JavaScript hardening backed by
+> `--permission`, not a kernel boundary. With `layers: { nodePermission: false }`,
+> `process.binding("pipe_wrap")` bypasses it (`test/defense-in-depth.test.mjs` keeps that
+> visible). Prefer **Node ≥ 25** in production, where the Permission Model denies the
+> network, and run the sandbox as a user without access to sensitive sockets (for example,
+> not in the `docker` group).
 
 > **Known limitation (found while benchmarking, 2026-12-15):** with `nono` alone, generated
 > code can read system paths such as `/etc/passwd`, `/etc/ssl/*`, `/proc/self/environ` and
@@ -94,7 +110,8 @@ no leading `-`, so a name can never be read by `node` as an option.
 Every mitigation above has an automated test (`test/attacks.test.mjs`). Each attack prints
 `LEAKED:` only if it succeeds, and the test also checks that the attack actually ran.
 `test/defense-in-depth.test.mjs` disables `node --permission` and checks that nono alone
-still blocks file, environment, network and log attacks. In CI the sandbox tests **fail**
+still blocks file, environment, TCP network and log attacks (Unix sockets are a known
+exception; see above). In CI the sandbox tests **fail**
 instead of being skipped when nono cannot run (`AICR_REQUIRE_NONO=1`).
 
 `test/fuzz/` holds property-based fuzz tests ([fast-check](https://fast-check.dev)) for the
@@ -231,7 +248,7 @@ A vulnerability is any way for code passed in `code` or `testFiles`, using the `
 `e2b` provider with default options, to:
 
 - read or modify host files outside its work directory, or read host environment variables;
-- open a network connection;
+- open a network connection, including to a Unix socket of the host;
 - keep running or consuming resources after its limits, or make the runner report `ok`
   when a limit was hit or the sandbox failed;
 - modify, delete, duplicate or reorder log entries without `verifyLog()` detecting it, or

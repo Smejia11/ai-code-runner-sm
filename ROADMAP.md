@@ -20,6 +20,9 @@ Next:
 - [ ] **Admission control:** a process-wide cap on concurrent sandboxes, rejecting
       immediately with a stable error instead of queueing without bound.
 - [ ] **macOS in CI:** `nono` supports Seatbelt, but only Linux is tested today.
+- [ ] **Unix sockets at the OS layer:** ask `nono` to mediate `AF_UNIX` `connect()` (it mentions
+      upcoming support), and use Landlock ABI 9 when kernels ship it. Today, on Node 22/24, the
+      block depends on `--permission` plus the boot file.
 - [ ] **Startup cost:** report upstream that `nono` 0.83 reads the whole executable before
       running it (~100 ms of the ~218 ms per run for `node`; see `bench/README.md`).
 - [ ] **Narrow nono's system reads:** with `nono` alone, `/etc` and `/proc` are readable

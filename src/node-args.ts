@@ -3,7 +3,41 @@ import type { ExecutionRequest } from "./types.js";
 export const BOOT_FILE = "__aicr_boot.cjs";
 
 /** Preload que marca el arranque real del código (ver START_MARKER en exec.ts). */
-export const BOOT_SOURCE = `process.stderr.write("\\u0000AICR_STARTED\\u0000");\n`;
+/**
+ * Se ejecuta con --require antes del código: marca el arranque (para detectar fallos del
+ * sandbox) y bloquea las conexiones a sockets Unix del anfitrión (ver THREAT-MODEL.md).
+ */
+export const BOOT_SOURCE = [
+  "\"use strict\";",
+  "process.stderr.write(\"\\u0000AICR_STARTED\\u0000\");",
+  "// Bloquea conexiones a sockets Unix (por ruta o abstractos) antes de que corra el código.",
+  "// Node >= 25: --permission sin --allow-net ya deniega la red, sockets Unix incluidos.",
+  "// Node 22/24: el Permission Model no cubre la red. Con --permission, process.binding está",
+  "// denegado, así que el código no puede llegar a pipe_wrap por debajo de esta comprobación.",
+  "// Es endurecimiento en JavaScript, no una frontera del sistema (ver THREAT-MODEL.md).",
+  "(() => {",
+  "  const net = require(\"node:net\");",
+  "  const original = net.Socket.prototype.connect;",
+  "  const isUnix = (args) => {",
+  "    let o = args[0];",
+  "    if (Array.isArray(o)) o = o[0];",
+  "    if (typeof o === \"string\") return !/^\\d+$/.test(o);",
+  "    return o !== null && typeof o === \"object\" && o.path !== undefined && o.path !== null;",
+  "  };",
+  "  function connect(...args) {",
+  "    if (isUnix(args)) {",
+  "      const err = new Error(\"ai-code-runner-sm: las conexiones a sockets Unix están bloqueadas en el sandbox\");",
+  "      err.code = \"ERR_ACCESS_DENIED\";",
+  "      // Como el Permission Model de Node 26: el error llega por el evento \"error\" del socket.",
+  "      process.nextTick(() => this.destroy(err));",
+  "      return this;",
+  "    }",
+  "    return Reflect.apply(original, this, args);",
+  "  }",
+  "  Object.defineProperty(net.Socket.prototype, \"connect\", { value: connect, writable: false, configurable: false, enumerable: false });",
+  "})();",
+  "",
+].join("\n");
 
 const nodeMajor = (version: string) => Number(version.replace(/^v/, "").split(".")[0]);
 

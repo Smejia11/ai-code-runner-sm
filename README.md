@@ -4,7 +4,7 @@
 [![CodeQL](https://github.com/Smejia11/ai-code-runner-sm/actions/workflows/codeql.yml/badge.svg?branch=main)](https://github.com/Smejia11/ai-code-runner-sm/actions/workflows/codeql.yml)
 [![Fuzz](https://github.com/Smejia11/ai-code-runner-sm/actions/workflows/fuzz.yml/badge.svg)](https://github.com/Smejia11/ai-code-runner-sm/actions/workflows/fuzz.yml)
 [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/Smejia11/ai-code-runner-sm/badge)](https://scorecard.dev/viewer/?uri=github.com/Smejia11/ai-code-runner-sm)
-[![Socket Badge](https://badge.socket.dev/npm/package/ai-code-runner-sm/0.4.0)](https://socket.dev/npm/package/ai-code-runner-sm)
+[![Socket Badge](https://badge.socket.dev/npm/package/ai-code-runner-sm/0.4.1)](https://socket.dev/npm/package/ai-code-runner-sm)
 [![npm](https://img.shields.io/npm/v/ai-code-runner-sm)](https://www.npmjs.com/package/ai-code-runner-sm)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](./LICENSE)
 
@@ -25,6 +25,10 @@ Built applying the OpenSSF course *Finding and Fixing Vulnerabilities Using AI* 
 isolation matched to capability, defense in depth, logging the AI can't alter, and
 empirical validation (every protection has an attack test).
 
+> **Security note:** upgrade to **0.4.1 or later**: earlier versions let code reach host Unix
+> sockets on Node 22/24 (see [THREAT-MODEL.md](./THREAT-MODEL.md)). Node ≥ 25 is recommended in
+> production, where the Permission Model also denies the network.
+
 > **Status:** 0.x, published on npm with [provenance](https://docs.npmjs.com/generating-provenance-statements).
 > Linux is the tested platform. The API may still change between minor versions.
 
@@ -34,7 +38,7 @@ empirical validation (every protection has an attack test).
 |---|---|
 | Reading host files outside the work dir (`~/.ssh`, `~/.aws`, `.env`) | Anything with `provider: "local-unsafe"` |
 | Reading host environment variables | Memory outside the V8 heap (large `Buffer`s) |
-| Network access (internet, LAN, metadata endpoints) | Hard caps on number of processes beyond `node --permission` |
+| Network access (internet, LAN, metadata endpoints) and host Unix sockets (Docker, D-Bus, databases) | Hard caps on number of processes beyond `node --permission` |
 | Writing outside the work dir, including the host's `/tmp` | Kernel, nono, Node.js or Firecracker vulnerabilities |
 | Child processes, workers, addons, WASI | Prompt injection in the output: treat output as data |
 | Infinite loops, heap exhaustion, output floods | |

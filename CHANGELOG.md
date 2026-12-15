@@ -1,6 +1,20 @@
 # Changelog
 
-## Sin publicar
+## 0.4.1 — 2026-12-15
+
+### Seguridad
+
+- **Corregido: el código podía conectarse a sockets Unix del host** (Node 22 y 24). En 0.4.0
+  y anteriores, el código ejecutado con `nono` llegaba a sockets fuera de `/tmp`, como
+  `/run/docker.sock`, el bus de D-Bus del usuario, sockets de bases de datos o, en WSL2, el
+  socket de interop que ejecuta programas de Windows, si el proceso tenía permiso sobre ellos.
+  Ni `--block-net` ni Landlock (antes de ABI 9) ni el Permission Model de Node 22/24 cubren
+  esos sockets. Ahora el archivo de arranque bloquea `net.Socket#connect` a rutas Unix y
+  sockets abstractos antes de que corra el código; con `--permission`, `process.binding`
+  está denegado y no se puede saltar por debajo. En Node ≥ 25, el Permission Model ya lo
+  bloqueaba. Se recomienda Node ≥ 25 en producción.
+
+### Otros cambios
 
 - **Benchmark** frente a secure-eval-worker en `bench/` (reproducible, con resultados y
   metodología). Resumen en `docs/comparison.md`.

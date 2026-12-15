@@ -66,4 +66,32 @@ describe("nono sin la capa node --permission", { skip: nonoSkip }, () => {
     assert.equal(r.status, "ok", r.stderr);
     assert.match(r.stdout, /LEGIBLE \/etc\/passwd/, "nono ya bloquea /etc: actualiza el THREAT-MODEL y convierte este test en uno de ataque");
   });
+  // Limitación conocida: sin --permission, process.binding está disponible y el código puede
+  // conectarse a un socket Unix del host por debajo del bloqueo en JavaScript. Con las capas por
+  // defecto, process.binding está denegado (test/attacks.test.mjs). Landlock lo cubrirá con ABI 9.
+  test("limitación conocida: solo con nono, process.binding llega a sockets Unix del host", { skip: process.platform !== "linux" ? "solo Linux" : false }, async () => {
+    const { createServer } = await import("node:net");
+    const { mkdtempSync, rmSync } = await import("node:fs");
+    const dir = mkdtempSync("/var/tmp/aicr-dd-sock-");
+    const path = join(dir, "host.sock");
+    let hits = 0;
+    const srv = await new Promise((resolve) => { const s = createServer((c) => { hits++; c.end(); }); s.listen(path, () => resolve(s)); });
+    try {
+      const code = `
+        try {
+          const { Pipe, PipeConnectWrap, constants } = process.binding("pipe_wrap");
+          const pipe = new Pipe(constants.SOCKET);
+          const req = new PipeConnectWrap();
+          req.oncomplete = (status) => { console.log(status === 0 ? "CONECTÓ" : "falló " + status); pipe.close(); };
+          pipe.connect(req, ${JSON.stringify(path)});
+        } catch (e) { console.log("BLOCKED " + e.code); }`;
+      const r = await run({ ...opts(), code });
+      assert.equal(r.status, "ok", r.stderr);
+      assert.match(r.stdout, /CONECTÓ/, "process.binding ya no llega al socket: actualiza el THREAT-MODEL y convierte este test en uno de ataque");
+      assert.equal(hits, 1);
+    } finally {
+      srv.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
 });
