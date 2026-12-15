@@ -41,6 +41,7 @@ empirical validation (every protection has an attack test).
 | Editing or deleting the execution log (detected by `verifyLog`) | Truncating or rewriting the log, unless you keep the last hash elsewhere (`expectedHead`) |
 
 Details in [THREAT-MODEL.md](./THREAT-MODEL.md).
+How it compares with an in-process option like `secure-eval-worker`: [docs/comparison.md](./docs/comparison.md).
 
 ## Capability → recommended isolation
 
