@@ -19,6 +19,30 @@ describe("casos benignos dentro del sandbox nono", { skip: nonoSkip }, () => {
     assert.match(r.logId, /^[0-9a-f-]{36}$/);
   });
 
+  test("tests que importan un módulo pasado en files", async () => {
+    const r = await run({
+      ...opts(),
+      files: { "solution.mjs": "export const suma = (a, b) => a + b;" },
+      testFiles: {
+        "suma.test.mjs": "import { test } from 'node:test'; import assert from 'node:assert/strict'; import { suma } from './solution.mjs'; test('suma', () => assert.equal(suma(2, 3), 5));",
+      },
+    });
+    assert.equal(r.status, "ok", r.stderr);
+    assert.match(r.stdout, /ok \d+ - suma/);
+  });
+
+  test("TypeScript: tests que importan un módulo .ts de files", async () => {
+    const r = await run({
+      ...opts(),
+      files: { "solution.ts": "export const doble = (n: number): number => n * 2;" },
+      testFiles: {
+        "doble.test.mjs": "import { test } from 'node:test'; import assert from 'node:assert/strict'; import { doble } from './solution.ts'; test('doble', () => assert.equal(doble(4), 8));",
+      },
+    });
+    assert.equal(r.status, "ok", r.stderr);
+    assert.match(r.stdout, /ok \d+ - doble/);
+  });
+
   test("TypeScript simple", async () => {
     const code = "const greet = (n: string): string => `hola ${n}`; console.log(greet('mundo'));";
     const r = await run({ code, language: "ts", ...opts() });

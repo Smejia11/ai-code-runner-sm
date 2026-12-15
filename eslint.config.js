@@ -5,8 +5,26 @@ export default tseslint.config(
   { ignores: ["dist/", "coverage/", "node_modules/"] },
   js.configs.recommended,
   ...tseslint.configs.recommended,
+  // El orquestador nunca ejecuta código por su cuenta: todo pasa por run().
   {
-    files: ["test/**/*.mjs", "scripts/**/*.js", "eslint.config.js"],
-    languageOptions: { globals: { process: "readonly", console: "readonly" } },
+    files: ["src/agent/**/*.ts", "src/agent.ts"],
+    rules: {
+      "no-eval": "error",
+      "no-implied-eval": "error",
+      "no-new-func": "error",
+      "no-restricted-imports": [
+        "error",
+        {
+          paths: ["child_process", "node:child_process", "vm", "node:vm", "worker_threads", "node:worker_threads", "cluster", "node:cluster"].map((name) => ({
+            name,
+            message: "src/agent no ejecuta código: usa run() con un sandbox.",
+          })),
+        },
+      ],
+    },
+  },
+  {
+    files: ["test/**/*.mjs", "examples/**/*.mjs", "scripts/**/*.js", "eslint.config.js"],
+    languageOptions: { globals: { process: "readonly", console: "readonly", fetch: "readonly", AbortSignal: "readonly", AbortController: "readonly", Buffer: "readonly" } },
   },
 );

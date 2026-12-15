@@ -40,6 +40,25 @@ describe("validación de entrada", () => {
     }
   });
 
+  test("files: rechaza rutas, nombres reservados, colisiones y contenido no string", async () => {
+    const tests = { "a.test.mjs": "" };
+    const bad = [
+      { "../x.mjs": "" },
+      { "/etc/x.mjs": "" },
+      { "-x.mjs": "" },
+      { "x.sh": "" },
+      { "__aicr_boot.cjs": "" },
+      { "main.js": "" },
+      { "a.test.mjs": "" },
+      { "ok.mjs": 1 },
+      Object.fromEntries(Array.from({ length: 51 }, (_, i) => [`m${i}.mjs`, ""])),
+    ];
+    for (const files of bad) {
+      await assert.rejects(run({ provider: "nono", testFiles: tests, files }), TypeError, JSON.stringify(Object.keys(files)).slice(0, 80));
+    }
+    await assert.rejects(run({ provider: "nono", testFiles: tests, files: null }), TypeError);
+  });
+
   test("rechaza un proveedor desconocido", async () => {
     await assert.rejects(run({ provider: "docker", code: "1" }), /proveedor/);
   });
