@@ -2,6 +2,17 @@
 
 ## Sin publicar
 
+- **`httpGet({ allow })`**: capacidad `http.get`, GET por HTTPS a hosts exactos.
+  - Solo `https:`, sin puerto, sin usuario ni contraseña, sin IPs literales (incluidas las
+    disfrazadas como `2130706433` o `0x7f.1`).
+  - DNS resuelto una sola vez; si alguna dirección es privada o reservada (también en
+    formas IPv6 como `::ffff:`, `64:ff9b::` o `2002::`) no se consulta. La conexión va a
+    esa IP con SNI y verificación del certificado, así el DNS rebinding no cambia el destino.
+  - Sin redirecciones, sin compresión, sin proxy del entorno, sin query por defecto,
+    prefijos de ruta opcionales, tipo de contenido y tamaño acotados, timeout total.
+  - Rasgos por defecto `untrustedContent` y `egress`: junto a `readFiles` activa la regla de
+    la tríada letal.
+
 - **Capacidades controladas** para agentes (ADR 0002): operaciones que quien llama otorga
   en `policy.capabilities` y que corren en el orquestador, nunca en el sandbox.
   - El agente las pide con un bloque ```` ```capability ```` (JSON); una respuesta es

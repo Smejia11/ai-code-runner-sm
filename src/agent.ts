@@ -13,6 +13,8 @@ export { ScriptedAgent } from "./agent/agents/scripted.js";
 export { CapabilityError } from "./agent/capabilities/execute.js";
 export { readFiles } from "./agent/capabilities/read-files.js";
 export type { ReadFilesOptions } from "./agent/capabilities/read-files.js";
+export { httpGet } from "./agent/capabilities/http-get.js";
+export type { HttpGetOptions } from "./agent/capabilities/http-get.js";
 export { compileSchema, validateArgs } from "./agent/capabilities/schema.js";
 export type { ValidationResult } from "./agent/capabilities/schema.js";
 export { CAPABILITY_BOUNDS, CAPABILITY_DEFAULTS, hasLethalTrifecta } from "./agent/policy.js";

@@ -4,6 +4,7 @@
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";
 import fc from "fast-check";
+import { defaultBlockList, isBlockedAddress } from "../../dist/agent/capabilities/http-get.js";
 import { compileSchema, extractCode, fenceUntrusted, hasLethalTrifecta, parseReply, POLICY_BOUNDS, resolvePolicy, sanitizeOutput, validateArgs } from "../../dist/agent.js";
 
 const factor = Number(process.env.FUZZ_RUNS_FACTOR ?? "1");
@@ -207,5 +208,34 @@ describe("fuzz: regla de la tríada letal", () => {
       }),
       params(1000),
     );
+  });
+});
+
+// ---------------------------------------------------------------------------
+// httpGet: una IPv4 recibe el mismo veredicto en todas sus formas IPv6
+// ---------------------------------------------------------------------------
+
+
+describe("fuzz: isBlockedAddress", () => {
+  const bl = defaultBlockList();
+  test("::ffff:, 64:ff9b:: y 2002:: con una IPv4 privada se bloquean igual que la IPv4", () => {
+    fc.assert(
+      fc.property(fc.ipV4(), (ip) => {
+        const [a, b, c, d] = ip.split(".").map(Number);
+        const h1 = ((a << 8) | b).toString(16);
+        const h2 = ((c << 8) | d).toString(16);
+        const expected = isBlockedAddress(ip, bl);
+        for (const form of [`::ffff:${ip}`, `::ffff:${h1}:${h2}`, `64:ff9b::${ip}`, `64:ff9b::${h1}:${h2}`]) {
+          assert.equal(isBlockedAddress(form, bl), expected, `${form} vs ${ip}`);
+        }
+        // 6to4 lleva la IPv4 en los bits 16–47: si la IPv4 está bloqueada, la 2002:: también.
+        if (expected) assert.equal(isBlockedAddress(`2002:${h1}:${h2}::1`, bl), true, `2002 con ${ip}`);
+      }),
+      params(3000),
+    );
+  });
+
+  test("nunca lanza, con cualquier texto", () => {
+    fc.assert(fc.property(fc.oneof(fc.string(), fc.ipV6(), fc.ipV4Extended()), (s) => { assert.equal(typeof isBlockedAddress(s, bl), "boolean"); }), params(2000));
   });
 });
