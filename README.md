@@ -108,6 +108,42 @@ back: `verifyLog(file, { expectedHead })`.
 `status` is one of `ok`, `failed`, `timeout`, `resource_limit` or `sandbox_error`.
 A timeout, a limit or a sandbox failure is never reported as `ok`.
 
+### Telemetry
+
+Pass `onTelemetry` to get metrics for each run, to send to your own metrics system (nothing
+leaves the process unless you send it):
+
+```js
+await run({
+  provider: "nono",
+  code,
+  onTelemetry: (t) => metrics.histogram("aicr.boot_ms", t.phases.bootMs, { status: t.status }),
+});
+// t: { logId, status, limitHit, exitCode, provider, mode, language, limits,
+//      stdoutBytes, stderrBytes, fileCount,
+//      phases: { prepareMs, bootMs, executeMs, sandboxMs, cleanupMs, logMs, totalMs } }
+```
+
+`bootMs` is the sandbox and Node start-up time; `executeMs` is the time the code ran
+(`null` if it never started). Telemetry never contains the code, its output, file names or
+environment variables. The values can be influenced by the code, so do not use them for
+security decisions. If the callback throws, the result is unchanged and the error goes to
+`warnings`.
+
+**OpenTelemetry:** [`examples/otel-telemetry.mjs`](./examples/otel-telemetry.mjs) turns each
+`RunTelemetry` into an `aicr.run` span and `aicr.run.duration` / `aicr.run.phase.duration`
+histograms in seconds, following the semantic conventions (`process.exit.code`,
+`error.type`, the rest under `aicr.*`). It takes your app's `tracer` and `meter` from
+`@opentelemetry/api`; the package adds no dependency:
+
+```js
+import { trace, metrics } from "@opentelemetry/api";
+import { otelTelemetry } from "./otel-telemetry.mjs"; // copied from examples/
+
+const onTelemetry = otelTelemetry({ tracer: trace.getTracer("ai-code-runner-sm"), meter: metrics.getMeter("ai-code-runner-sm") });
+await run({ provider: "nono", code, onTelemetry });
+```
+
 ### CLI
 
 ```bash

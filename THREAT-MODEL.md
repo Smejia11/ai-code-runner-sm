@@ -102,6 +102,19 @@ Status rules: a timeout, a resource limit or a sandbox start failure is **never*
 as `ok`. If the sandbox did not start the code (missing start marker), the result is
 `sandbox_error`.
 
+**Telemetry (`onTelemetry`).** The callback runs in the host process, after the sandbox has
+exited and after the log entry is written, so it cannot change the log or the result.
+It only gets metadata: status, limit hit, exit code, provider, mode, language, the resolved
+limits, byte counts of stdout/stderr, file count and phase durations. It **never** gets the
+code, stdout, stderr, file names or environment variables, because those are controlled by
+the untrusted code (`test/telemetry.test.mjs` tries to smuggle a secret through each of them
+and prints `LEAKED:` if one appears). The code can influence the numbers, for example by
+writing a fake start marker or by timing its own output; treat telemetry as untrusted for
+security decisions. The boot file writes the real marker before user code runs, so a fake
+one cannot make `bootMs` earlier. Nothing is sent over the network: where the data goes is
+the caller's choice. If the callback throws, the result is unchanged and the error is added
+to `warnings`; an async rejection is swallowed.
+
 Test file names must match `^\w[\w.-]*\.test\.(mjs|cjs|js|ts|mts|cts)$`: no paths, and
 no leading `-`, so a name can never be read by `node` as an option.
 
