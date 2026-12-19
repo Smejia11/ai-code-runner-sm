@@ -1,6 +1,6 @@
 {
   "name": "ai-code-runner-sm",
-  "version": "0.4.1",
+  "version": "0.5.0",
   "description": "Secure execution engine for AI agents: runs AI-generated JavaScript/TypeScript with OS-level isolation (nono, microVM), resource limits and a verifiable audit log.",
   "license": "MIT",
   "author": "Santiago Mejía",
