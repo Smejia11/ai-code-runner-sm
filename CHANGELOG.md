@@ -10,6 +10,9 @@
   `logMs`, `totalMs`). `bootMs` separa el arranque del sandbox y de Node del tiempo del
   código. Nunca incluye código, salida, nombres de archivo ni entorno; no envía nada por red.
   Un callback que falla no cambia el resultado. Ver THREAT-MODEL.md.
+- **Ejemplo de OpenTelemetry** en `examples/otel-telemetry.mjs`: convierte `RunTelemetry` en
+  un span `aicr.run` e histogramas en segundos según las convenciones semánticas, con el
+  tracer y el meter de la aplicación. Sin dependencias nuevas.
 
 ## 0.4.1 — 2026-12-15
 

@@ -130,6 +130,20 @@ environment variables. The values can be influenced by the code, so do not use t
 security decisions. If the callback throws, the result is unchanged and the error goes to
 `warnings`.
 
+**OpenTelemetry:** [`examples/otel-telemetry.mjs`](./examples/otel-telemetry.mjs) turns each
+`RunTelemetry` into an `aicr.run` span and `aicr.run.duration` / `aicr.run.phase.duration`
+histograms in seconds, following the semantic conventions (`process.exit.code`,
+`error.type`, the rest under `aicr.*`). It takes your app's `tracer` and `meter` from
+`@opentelemetry/api`; the package adds no dependency:
+
+```js
+import { trace, metrics } from "@opentelemetry/api";
+import { otelTelemetry } from "./otel-telemetry.mjs"; // copied from examples/
+
+const onTelemetry = otelTelemetry({ tracer: trace.getTracer("ai-code-runner-sm"), meter: metrics.getMeter("ai-code-runner-sm") });
+await run({ provider: "nono", code, onTelemetry });
+```
+
 ### CLI
 
 ```bash
