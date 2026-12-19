@@ -40,6 +40,51 @@ export interface RunOptions {
    * `nodePermission` permite comprobar que el sandbox externo bloquea por sí solo.
    */
   layers?: { nodePermission?: boolean };
+  /**
+   * Recibe métricas de la ejecución al terminar (ver `RunTelemetry`). Corre en el
+   * proceso host, fuera del sandbox. Nunca incluye código, salida ni entorno. Si
+   * lanza o rechaza, el resultado no cambia y el error queda en `warnings`.
+   */
+  onTelemetry?: (telemetry: RunTelemetry) => void | Promise<void>;
+}
+
+/** Duraciones por fase de una ejecución, en milisegundos. */
+export interface RunPhases {
+  /** Validación y escritura de archivos en el directorio de trabajo. */
+  prepareMs: number;
+  /** Desde lanzar el proceso hasta que el código empieza (arranque de nono/microVM + Node). `null` si no llegó a empezar. */
+  bootMs: number | null;
+  /** Desde que el código empieza hasta que el proceso termina. `null` si no llegó a empezar. */
+  executeMs: number | null;
+  /** Tiempo total dentro del proveedor (`durationMs` del resultado, sin la escritura de archivos). */
+  sandboxMs: number;
+  /** Borrado del directorio de trabajo. */
+  cleanupMs: number;
+  /** Escritura de la entrada en el log con cadena de hashes. */
+  logMs: number;
+  /** Total de `run()` hasta emitir la telemetría. */
+  totalMs: number;
+}
+
+/**
+ * Métricas de una ejecución. Solo metadatos: nunca el código, stdout, stderr,
+ * nombres de archivo ni variables de entorno, que vienen del código no confiable.
+ */
+export interface RunTelemetry {
+  logId: string;
+  at: string;
+  provider: ProviderName;
+  mode: "code" | "test";
+  language: Language;
+  status: RunStatus;
+  limitHit: LimitHit;
+  exitCode: number | null;
+  /** Bytes de stdout y stderr devueltos (tras quitar la marca de arranque). */
+  stdoutBytes: number;
+  stderrBytes: number;
+  fileCount: number;
+  limits: ResolvedLimits;
+  phases: RunPhases;
 }
 
 export interface RunResult {
@@ -83,6 +128,10 @@ export interface ExecutionOutcome {
   /** El sandbox no llegó a ejecutar el código (fallo de arranque o de infraestructura). */
   sandboxFailed: boolean;
   sandboxError?: string;
+  /** `performance.now()` al lanzar el proceso y al ver la marca de arranque, si se vio. */
+  spawnedAt?: number;
+  codeStartedAt?: number;
+  endedAt?: number;
 }
 
 export interface SandboxProvider {

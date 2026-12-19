@@ -108,6 +108,28 @@ back: `verifyLog(file, { expectedHead })`.
 `status` is one of `ok`, `failed`, `timeout`, `resource_limit` or `sandbox_error`.
 A timeout, a limit or a sandbox failure is never reported as `ok`.
 
+### Telemetry
+
+Pass `onTelemetry` to get metrics for each run, to send to your own metrics system (nothing
+leaves the process unless you send it):
+
+```js
+await run({
+  provider: "nono",
+  code,
+  onTelemetry: (t) => metrics.histogram("aicr.boot_ms", t.phases.bootMs, { status: t.status }),
+});
+// t: { logId, status, limitHit, exitCode, provider, mode, language, limits,
+//      stdoutBytes, stderrBytes, fileCount,
+//      phases: { prepareMs, bootMs, executeMs, sandboxMs, cleanupMs, logMs, totalMs } }
+```
+
+`bootMs` is the sandbox and Node start-up time; `executeMs` is the time the code ran
+(`null` if it never started). Telemetry never contains the code, its output, file names or
+environment variables. The values can be influenced by the code, so do not use them for
+security decisions. If the callback throws, the result is unchanged and the error goes to
+`warnings`.
+
 ### CLI
 
 ```bash

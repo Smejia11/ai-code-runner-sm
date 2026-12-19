@@ -76,6 +76,9 @@ export function validateOptions(opts: RunOptions): ResolvedLimits {
   const hasCode = typeof opts.code === "string";
   const hasTests = opts.testFiles !== undefined;
   if (hasCode === hasTests) throw new TypeError("indica exactamente uno: code o testFiles");
+  if (opts.onTelemetry !== undefined && typeof opts.onTelemetry !== "function") {
+    throw new TypeError("onTelemetry debe ser una función");
+  }
   if (hasTests) {
     const names = Object.keys(opts.testFiles ?? {});
     if (names.length === 0) throw new TypeError("testFiles está vacío");

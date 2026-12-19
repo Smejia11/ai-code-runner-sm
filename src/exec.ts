@@ -1,4 +1,5 @@
 import { spawn } from "node:child_process";
+import { performance } from "node:perf_hooks";
 import type { ExecutionOutcome } from "./types.js";
 
 /**
@@ -22,6 +23,9 @@ export interface SpawnLimitedOptions {
  */
 export function spawnLimited(opts: SpawnLimitedOptions): Promise<ExecutionOutcome> {
   return new Promise((resolve) => {
+    const spawnedAt = performance.now();
+    let codeStartedAt: number | undefined;
+    let errTail = "";
     const child = spawn(opts.command, opts.args, {
       cwd: opts.cwd,
       env: opts.env,
@@ -62,6 +66,13 @@ export function spawnLimited(opts: SpawnLimitedOptions): Promise<ExecutionOutcom
     };
     child.stdout.on("data", collect(out));
     child.stderr.on("data", collect(err));
+    // Solo para telemetría: momento en que aparece la marca de arranque en stderr.
+    // La escribe el preload antes que el código; una marca falsa posterior no la adelanta.
+    child.stderr.on("data", (chunk: Buffer) => {
+      if (codeStartedAt !== undefined) return;
+      errTail = (errTail + chunk.toString("latin1")).slice(-64);
+      if (errTail.includes(START_MARKER)) codeStartedAt = performance.now();
+    });
 
     const finish = (outcome: Partial<ExecutionOutcome> & { exitCode: number | null; signal: string | null }) => {
       if (settled) return;
@@ -75,6 +86,9 @@ export function spawnLimited(opts: SpawnLimitedOptions): Promise<ExecutionOutcom
         timedOut,
         outputExceeded,
         sandboxFailed: !started && !timedOut && !outputExceeded,
+        spawnedAt,
+        ...(started && codeStartedAt !== undefined ? { codeStartedAt } : {}),
+        endedAt: performance.now(),
         ...outcome,
       });
     };

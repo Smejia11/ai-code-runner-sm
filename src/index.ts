@@ -8,7 +8,9 @@ export type {
   Limits,
   ProviderName,
   RunOptions,
+  RunPhases,
   RunResult,
   RunStatus,
+  RunTelemetry,
   SandboxProvider,
 } from "./types.js";
