@@ -40,6 +40,24 @@ function validate(opts: RunOptions): ResolvedLimits {
  * Un timeout, un límite o un fallo del sandbox nunca se reporta como "ok".
  */
 export async function run(opts: RunOptions): Promise<RunResult> {
+  return (await runInternal(opts)).result;
+}
+
+/** Un proceso caliente prestado por un pool para una sola ejecución. */
+export interface WarmLease {
+  /** Directorio de trabajo del proceso; el runner escribe ahí los archivos del usuario. */
+  readonly workdir: string;
+  /** Da la orden de cargar `entry` y aplica los límites desde ese momento. */
+  start(entry: "main.js" | "main.ts", limits: ResolvedLimits): Promise<ExecutionOutcome>;
+  /** Termina el proceso y borra lo que creó. Se llama siempre, una vez. */
+  release(): void;
+}
+
+/** Devuelve un proceso caliente compatible con la ejecución, o undefined para ir en frío. */
+export type AcquireWarm = (req: { mode: "code" | "test"; limits: ResolvedLimits; env: Record<string, string> }) => WarmLease | undefined;
+
+/** Uso interno (pool): como run(), pero puede usar un proceso caliente. */
+export async function runInternal(opts: RunOptions, acquire?: AcquireWarm): Promise<{ result: RunResult; warm: boolean }> {
   const t0 = performance.now();
   const limits = validate(opts);
   const language = opts.language ?? "js";
@@ -54,34 +72,61 @@ export async function run(opts: RunOptions): Promise<RunResult> {
   }
 
   // Primero los archivos extra; los del runner van después para que nada los pise.
-  const files: Record<string, string> = { ...opts.files, [BOOT_FILE]: BOOT_SOURCE };
+  const userFiles: Record<string, string> = { ...opts.files };
   let mode: "code" | "test";
   let entryFiles: string[];
   if (opts.testFiles) {
     mode = "test";
     entryFiles = Object.keys(opts.testFiles);
-    Object.assign(files, opts.testFiles);
+    Object.assign(userFiles, opts.testFiles);
   } else {
     mode = "code";
     const entry = language === "ts" ? "main.ts" : "main.js";
     entryFiles = [entry];
-    files[entry] = opts.code ?? "";
+    userFiles[entry] = opts.code ?? "";
   }
+  const files: Record<string, string> = { ...userFiles, [BOOT_FILE]: BOOT_SOURCE };
+  const env = opts.env ?? {};
+  const writeAll = (dir: string, set: Record<string, string>) => {
+    for (const [name, content] of Object.entries(set)) writeFileSync(join(dir, name), content, { mode: 0o600 });
+  };
 
-  const workdir = mkdtempSync(join(tmpdir(), "aicr-work-"));
   const started = Date.now();
-  let outcome: ExecutionOutcome;
+  let outcome: ExecutionOutcome | undefined;
+  let warm = false;
   let tSandbox!: number;
   let tSandboxEnd!: number;
-  let tCleanupEnd: number;
-  try {
-    for (const [name, content] of Object.entries(files)) writeFileSync(join(workdir, name), content, { mode: 0o600 });
-    tSandbox = performance.now();
-    outcome = await providerFor(opts.provider).execute({ workdir, mode, entryFiles, files, env: opts.env ?? {}, limits, nodePermission: opts.layers?.nodePermission ?? true });
-    tSandboxEnd = performance.now();
-  } finally {
-    rmSync(workdir, { recursive: true, force: true });
-    tCleanupEnd = performance.now();
+  let tCleanupEnd!: number;
+
+  const lease = acquire?.({ mode, limits, env });
+  if (lease) {
+    try {
+      // El proceso ya tiene el archivo de arranque cargado: solo faltan los del usuario.
+      writeAll(lease.workdir, userFiles);
+      tSandbox = performance.now();
+      outcome = await lease.start(entryFiles[0] as "main.js" | "main.ts", limits);
+      tSandboxEnd = performance.now();
+    } finally {
+      lease.release();
+      tCleanupEnd = performance.now();
+    }
+    // Si el código no llegó a empezar (el proceso murió antes), se ejecuta en frío:
+    // sin la marca de arranque, nada del usuario corrió todavía.
+    if (outcome.sandboxFailed && outcome.codeStartedAt === undefined) outcome = undefined;
+    else warm = true;
+  }
+
+  if (!outcome) {
+    const workdir = mkdtempSync(join(tmpdir(), "aicr-work-"));
+    try {
+      writeAll(workdir, files);
+      tSandbox = performance.now();
+      outcome = await providerFor(opts.provider).execute({ workdir, mode, entryFiles, files, env, limits, nodePermission: opts.layers?.nodePermission ?? true });
+      tSandboxEnd = performance.now();
+    } finally {
+      rmSync(workdir, { recursive: true, force: true });
+      tCleanupEnd = performance.now();
+    }
   }
   const durationMs = Date.now() - started;
   const { status, limitHit } = classify(outcome);
@@ -99,25 +144,29 @@ export async function run(opts: RunOptions): Promise<RunResult> {
     exitCode: outcome.exitCode,
     durationMs,
     files: entryFiles,
+    ...(warm ? { warm: true } : {}),
   });
   const tLogEnd = performance.now();
 
   if (opts.onTelemetry) {
-    const telemetry = buildTelemetry({ logId, started, opts, mode, language, status, limitHit, outcome, entryFiles, limits,
+    const telemetry = buildTelemetry({ logId, started, opts, mode, language, status, limitHit, outcome, entryFiles, limits, warm,
       t0, tSandbox, tSandboxEnd, tCleanupEnd, tLogEnd });
     emitTelemetry(opts.onTelemetry, telemetry, warnings);
   }
 
   return {
-    status,
-    stdout: outcome.stdout,
-    stderr: outcome.stderr,
-    exitCode: outcome.exitCode,
-    durationMs,
-    limitHit,
-    logId,
-    provider: opts.provider,
-    warnings,
+    warm,
+    result: {
+      status,
+      stdout: outcome.stdout,
+      stderr: outcome.stderr,
+      exitCode: outcome.exitCode,
+      durationMs,
+      limitHit,
+      logId,
+      provider: opts.provider,
+      warnings,
+    },
   };
 }
 
@@ -134,6 +183,7 @@ interface TelemetryInput {
   outcome: ExecutionOutcome;
   entryFiles: string[];
   limits: ResolvedLimits;
+  warm: boolean;
   t0: number;
   tSandbox: number;
   tSandboxEnd: number;
@@ -148,6 +198,7 @@ function buildTelemetry(i: TelemetryInput): RunTelemetry {
   const began = o.codeStartedAt !== undefined && o.spawnedAt !== undefined;
   return Object.freeze({
     logId: i.logId,
+    warm: i.warm,
     at: new Date(i.started).toISOString(),
     provider: i.opts.provider,
     mode: i.mode,

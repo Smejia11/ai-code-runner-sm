@@ -5,7 +5,7 @@ import { delimiter, dirname, join } from "node:path";
 import { promisify } from "node:util";
 import { spawnLimited } from "../exec.js";
 import { buildNodeArgs } from "../node-args.js";
-import type { ExecutionOutcome, ExecutionRequest, SandboxProvider } from "../types.js";
+import type { ExecutionOutcome, ExecutionRequest, LaunchRequest, LaunchSpec, SandboxProvider } from "../types.js";
 
 const execFileP = promisify(execFile);
 
@@ -38,35 +38,40 @@ export function nonoBinary(): string {
 export class NonoProvider implements SandboxProvider {
   readonly name = "nono" as const;
 
-  async execute(req: ExecutionRequest): Promise<ExecutionOutcome> {
+  /** Comando, argumentos y entorno de nono para `nodeArgs`; `cleanup` borra el HOME temporal. */
+  launchSpec(req: LaunchRequest): LaunchSpec {
     const nodeExe = process.execPath;
     const nodeRoot = dirname(dirname(nodeExe));
     const fakeHome = mkdtempSync(join(tmpdir(), "aicr-home-"));
+    const args = [
+      "run",
+      "--silent",
+      "--block-net",
+      ...(process.platform === "linux" ? ["--isolate", "net,mounts"] : []),
+      "--allow",
+      req.workdir,
+      "--read",
+      nodeRoot,
+      "--allow-cwd",
+      "--",
+      nodeExe,
+      ...req.nodeArgs,
+    ];
+    return {
+      command: nonoBinary(),
+      args,
+      cwd: req.workdir,
+      env: { PATH: "/usr/bin:/bin", HOME: fakeHome, ...req.env },
+      cleanup: () => rmSync(fakeHome, { recursive: true, force: true }),
+    };
+  }
+
+  async execute(req: ExecutionRequest): Promise<ExecutionOutcome> {
+    const spec = this.launchSpec({ workdir: req.workdir, env: req.env, nodeArgs: buildNodeArgs(req.workdir, req) });
     try {
-      const args = [
-        "run",
-        "--silent",
-        "--block-net",
-        ...(process.platform === "linux" ? ["--isolate", "net,mounts"] : []),
-        "--allow",
-        req.workdir,
-        "--read",
-        nodeRoot,
-        "--allow-cwd",
-        "--",
-        nodeExe,
-        ...buildNodeArgs(req.workdir, req),
-      ];
-      return await spawnLimited({
-        command: nonoBinary(),
-        args,
-        cwd: req.workdir,
-        env: { PATH: "/usr/bin:/bin", HOME: fakeHome, ...req.env },
-        timeoutMs: req.limits.timeoutMs,
-        maxOutputBytes: req.limits.maxOutputBytes,
-      });
+      return await spawnLimited({ ...spec, timeoutMs: req.limits.timeoutMs, maxOutputBytes: req.limits.maxOutputBytes });
     } finally {
-      rmSync(fakeHome, { recursive: true, force: true });
+      spec.cleanup();
     }
   }
 }
