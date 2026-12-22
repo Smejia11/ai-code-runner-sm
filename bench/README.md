@@ -1,5 +1,8 @@
 # Benchmark: ai-code-runner-sm vs secure-eval-worker
 
+> Start-up breakdown with nono (where the ~150 ms come from): [BOOT.md](./BOOT.md).
+> Warm pool (`createPool`) latency, throughput and memory: [POOL.md](./POOL.md).
+
 Reproducible comparison of per-execution latency, throughput and host memory between
 `ai-code-runner-sm` (separate process, OS sandbox) and
 [`secure-eval-worker`](https://github.com/platformatic/secure-eval-worker) (worker thread in

@@ -52,7 +52,10 @@ export interface RunOptions {
 export interface RunPhases {
   /** Validación y escritura de archivos en el directorio de trabajo. */
   prepareMs: number;
-  /** Desde lanzar el proceso hasta que el código empieza (arranque de nono/microVM + Node). `null` si no llegó a empezar. */
+  /**
+   * Desde lanzar el proceso hasta que el código empieza (arranque de nono/microVM + Node).
+   * En un proceso caliente, desde que el host da la orden. `null` si no llegó a empezar.
+   */
   bootMs: number | null;
   /** Desde que el código empieza hasta que el proceso termina. `null` si no llegó a empezar. */
   executeMs: number | null;
@@ -72,6 +75,8 @@ export interface RunPhases {
  */
 export interface RunTelemetry {
   logId: string;
+  /** true si corrió en un proceso precalentado de un pool (`createPool`). */
+  warm: boolean;
   at: string;
   provider: ProviderName;
   mode: "code" | "test";
@@ -134,7 +139,76 @@ export interface ExecutionOutcome {
   endedAt?: number;
 }
 
+export interface LaunchRequest {
+  workdir: string;
+  env: Record<string, string>;
+  /** Argumentos de `node` (ver buildNodeArgs y buildWarmNodeArgs). */
+  nodeArgs: string[];
+}
+
+export interface LaunchSpec {
+  command: string;
+  args: string[];
+  cwd: string;
+  env: Record<string, string>;
+  /** Libera lo que el proveedor creó para este proceso (por ejemplo, el HOME temporal). */
+  cleanup(): void;
+}
+
 export interface SandboxProvider {
   readonly name: ProviderName;
   execute(req: ExecutionRequest): Promise<ExecutionOutcome>;
+  /** Solo los proveedores locales: permite lanzar el proceso antes de tener el código (pool). */
+  launchSpec?(req: LaunchRequest): LaunchSpec;
+}
+
+/** Opciones de `createPool`. Lo que se fija al lanzar un proceso es común a todo el pool. */
+export interface PoolOptions {
+  /** Solo proveedores locales: "nono", o "local-unsafe" en desarrollo. */
+  provider: Exclude<ProviderName, "e2b">;
+  allowUnsafe?: boolean;
+  /** Procesos calientes que se mantienen listos. Entre 1 y 32; por defecto 2. */
+  size?: number;
+  /**
+   * Tras este tiempo sin ejecuciones, los procesos en espera se terminan y no se reponen
+   * hasta la siguiente ejecución. Entre 1000 y 2^31 - 1 ms; por defecto 60 000.
+   */
+  idleMs?: number;
+  /** Heap de V8 de cada proceso (se fija al lanzarlo). Por defecto el de DEFAULT_LIMITS. */
+  memoryMb?: number;
+  /** Variables de entorno de cada proceso (se fijan al lanzarlo). */
+  env?: Record<string, string>;
+  /** Igual que en `run()`: solo para tests de defensa en profundidad. */
+  layers?: { nodePermission?: boolean };
+}
+
+/** Opciones de `pool.run()`: las de `run()` salvo el proveedor y las capas, que son del pool. */
+export type PoolRunOptions = Omit<RunOptions, "provider" | "allowUnsafe" | "layers">;
+
+export interface PoolStats {
+  size: number;
+  /** Procesos listos esperando una orden. */
+  idle: number;
+  /** Procesos lanzados que todavía no avisaron que están listos. */
+  starting: number;
+  /** Ejecuciones en curso (calientes o en frío). */
+  running: number;
+  warmRuns: number;
+  coldRuns: number;
+  /** Procesos calientes lanzados desde que se creó el pool. */
+  spawned: number;
+  /** Procesos calientes que terminaron antes de usarse. */
+  spawnFailures: number;
+  /** Tras varios fallos seguidos de arranque, el pool deja de lanzar procesos y todo va en frío. */
+  degraded: boolean;
+  closed: boolean;
+}
+
+export interface Pool {
+  /** Como `run()`: usa un proceso caliente si la configuración coincide, si no, en frío. */
+  run(opts: PoolRunOptions): Promise<RunResult>;
+  stats(): PoolStats;
+  /** Termina los procesos en espera, espera las ejecuciones en curso y libera todo. Idempotente. */
+  close(): Promise<void>;
+  [Symbol.asyncDispose](): Promise<void>;
 }

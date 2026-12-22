@@ -119,7 +119,7 @@ await run({
   code,
   onTelemetry: (t) => metrics.histogram("aicr.boot_ms", t.phases.bootMs, { status: t.status }),
 });
-// t: { logId, status, limitHit, exitCode, provider, mode, language, limits,
+// t: { logId, warm, status, limitHit, exitCode, provider, mode, language, limits,
 //      stdoutBytes, stderrBytes, fileCount,
 //      phases: { prepareMs, bootMs, executeMs, sandboxMs, cleanupMs, logMs, totalMs } }
 ```
@@ -143,6 +143,30 @@ import { otelTelemetry } from "./otel-telemetry.mjs"; // copied from examples/
 const onTelemetry = otelTelemetry({ tracer: trace.getTracer("ai-code-runner-sm"), meter: metrics.getMeter("ai-code-runner-sm") });
 await run({ provider: "nono", code, onTelemetry });
 ```
+
+### Warm pool
+
+Each `run()` starts a new sandbox, which takes ~140 ms. A pool keeps single-use sandboxed
+processes started and waiting, so that time is paid before the code arrives:
+
+```js
+import { createPool } from "ai-code-runner-sm";
+
+const pool = createPool({ provider: "nono", size: 4 });
+const result = await pool.run({ code: "console.log(21 * 2)" }); // same options and result as run()
+await pool.close();
+```
+
+- **Latency:** ~156 ms → ~21 ms per run when a process is ready. It does not raise throughput
+  with the CPU saturated ([bench/POOL.md](./bench/POOL.md)).
+- **Single use:** every process runs one execution and is killed; nothing carries over.
+- **Fixed per pool:** `provider`, `layers`, `env` and `memoryMb`. A run with `testFiles`, a
+  different `env` or `memoryMb`, or with no process available, runs cold like `run()`.
+  Telemetry reports `warm: true|false`.
+- **Memory:** ~15–20 MB (PSS) per idle process. `size` is 1–32 (default 2); after `idleMs`
+  without runs (default 60 s) idle processes are killed until the next run.
+- **Cleanup:** `await pool.close()` (or `await using pool = createPool(...)`). Idle processes
+  do not keep your process alive and are killed when it exits.
 
 ### CLI
 

@@ -18,7 +18,7 @@ export const SUPPORT_FILE = /^\w[\w.-]*\.(?:mjs|cjs|js|ts|mts|cts|json)$/;
 export const MAX_SUPPORT_FILES = 50;
 
 /** Archivos que escribe el runner: ningún archivo del usuario puede pisarlos. */
-const RESERVED_FILES = new Set(["__aicr_boot.cjs", "main.js", "main.ts"]);
+const RESERVED_FILES = new Set(["__aicr_boot.cjs", "__aicr_warm.cjs", "main.js", "main.ts"]);
 
 export const DEFAULT_LIMITS: ResolvedLimits = {
   timeoutMs: 10_000,

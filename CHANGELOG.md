@@ -1,5 +1,16 @@
 # Changelog
 
+## Sin publicar
+
+### Nuevo
+
+- **Pool de procesos precalentados:** `createPool({ provider, size, idleMs, env, memoryMb })`
+  mantiene procesos de un solo uso con nono y Node ya arrancados. `pool.run()` acepta las
+  mismas opciones que `run()` y baja la latencia de ~156 ms a ~21 ms cuando hay un proceso
+  listo (`bench/POOL.md`). Con `testFiles`, otra configuración o sin procesos libres corre en
+  frío. Ver THREAT-MODEL.md. La telemetría incluye `warm` y el log, `warm: true`.
+- **Medición del arranque** en `bench/boot.mjs` y `bench/BOOT.md`.
+
 ## 0.5.0 — 2026-12-19
 
 ### Nuevo

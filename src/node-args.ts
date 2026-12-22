@@ -2,6 +2,12 @@ import type { ExecutionRequest } from "./types.js";
 
 export const BOOT_FILE = "__aicr_boot.cjs";
 
+/** Entrada de un proceso caliente del pool: espera la orden del host y luego carga el código. */
+export const WARM_FILE = "__aicr_warm.cjs";
+
+/** Archivos de entrada que un proceso caliente acepta cargar. */
+export const WARM_ENTRIES = ["main.js", "main.ts"] as const;
+
 /** Preload que marca el arranque real del código (ver START_MARKER en exec.ts). */
 /**
  * Se ejecuta con --require antes del código: marca el arranque (para detectar fallos del
@@ -9,7 +15,8 @@ export const BOOT_FILE = "__aicr_boot.cjs";
  */
 export const BOOT_SOURCE = [
   "\"use strict\";",
-  "process.stderr.write(\"\\u0000AICR_STARTED\\u0000\");",
+  "// En un proceso caliente del pool la marca la escribe __aicr_warm.cjs al recibir la orden.",
+  "if (require(\"node:path\").basename(process.argv[1] || \"\") !== \"__aicr_warm.cjs\") process.stderr.write(\"\\u0000AICR_STARTED\\u0000\");",
   "// Bloquea conexiones a sockets Unix (por ruta o abstractos) antes de que corra el código.",
   "// Node >= 25: --permission sin --allow-net ya deniega la red, sockets Unix incluidos.",
   "// Node 22/24: el Permission Model no cubre la red. Con --permission, process.binding está",
@@ -69,4 +76,46 @@ export function buildNodeArgs(dir: string, req: Pick<ExecutionRequest, "mode" | 
     return [...args, "--test", isolation, "--test-reporter=tap", ...req.entryFiles];
   }
   return [...args, `${dir}/${req.entryFiles[0]}`];
+}
+
+/**
+ * Entrada de un proceso caliente. Corre después de BOOT_SOURCE (--require), así que las
+ * protecciones ya están puestas. Avisa que está listo y se bloquea leyendo stdin:
+ * - Si stdin se cierra sin una orden (el host terminó o cerró el pool), sale sin hacer nada.
+ * - La única orden válida es "go main.js" o "go main.ts". El host cierra stdin después,
+ *   así que el código lee stdin vacío, como en frío.
+ * - Al recibirla escribe la marca de arranque y carga el código como módulo de entrada.
+ */
+export const WARM_SOURCE = [
+  "\"use strict\";",
+  "const fs = require(\"node:fs\");",
+  "const path = require(\"node:path\");",
+  "const { pathToFileURL } = require(\"node:url\");",
+  "process.stderr.write(\"\\u0000AICR_READY\\u0000\");",
+  "const buf = Buffer.alloc(64);",
+  "let msg = \"\";",
+  "while (!msg.includes(\"\\n\")) {",
+  "  let n = 0;",
+  "  try {",
+  "    n = fs.readSync(0, buf, 0, buf.length, null);",
+  "  } catch (e) {",
+  "    if (e && e.code === \"EAGAIN\") { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 10); continue; }",
+  "    process.exit(0);",
+  "  }",
+  "  if (n === 0) process.exit(0);",
+  "  msg += buf.toString(\"latin1\", 0, n);",
+  "  if (msg.length > 64) process.exit(0);",
+  "}",
+  "const m = /^go (main\\.(?:js|ts))\\n$/.exec(msg);",
+  "if (!m) process.exit(0);",
+  "const entry = path.join(__dirname, m[1]);",
+  "process.argv[1] = entry;",
+  "process.stderr.write(\"\\u0000AICR_STARTED\\u0000\");",
+  "import(pathToFileURL(entry).href).catch((err) => { process.exitCode = 1; setImmediate(() => { throw err; }); });",
+  "",
+].join("\n");
+
+/** Argumentos de `node` para un proceso caliente: las mismas capas que en frío. */
+export function buildWarmNodeArgs(dir: string, req: Pick<ExecutionRequest, "limits" | "nodePermission">, nodeVersion = process.version): string[] {
+  return buildNodeArgs(dir, { mode: "code", entryFiles: [WARM_FILE], limits: req.limits, nodePermission: req.nodePermission }, nodeVersion);
 }

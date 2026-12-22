@@ -140,6 +140,49 @@ found four issues, fixed in the same change, each with a regression test:
 - truncating the end of the log was not detectable (now documented, and detectable with
   `expectedHead`).
 
+## Warm pool (`createPool`)
+
+`createPool()` starts sandboxed processes **before** the code exists, so `pool.run()` skips the
+~140 ms start-up (measurements in [bench/POOL.md](./bench/POOL.md)). It changes when a
+process is started, not what confines it.
+
+```
+createPool ──▶ [ nono + node --permission + boot file + __aicr_warm.cjs ]  (waits on stdin, no untrusted code yet)
+pool.run ───▶ host writes files into that process's work dir ──▶ "go main.js\n" on stdin, stdin closed
+           ──▶ start marker, code imported ──▶ exit ──▶ process group killed, work dir and HOME deleted
+```
+
+**Same layers as `run()`.** A warm process is launched by the same provider code
+(`launchSpec`) with the same nono flags, the same `node --permission` flags and the same
+boot file, which installs its protections before `__aicr_warm.cjs` runs. Before the order
+arrives, only trusted code runs in it.
+
+| Pool-specific threat | Mitigation | Test (`test/pool.test.mjs`) |
+|---|---|---|
+| State from one run reaches the next | **Single use**: each process runs one execution and is killed; its work dir and temporary `HOME` are deleted. Never reused | "un solo uso": different PIDs and dirs, no planted file, no globals |
+| Code plants a file in an idle sibling's work dir, so the next run executes it | Each process can only write its own work dir: Landlock grants one dir per process, and `--permission` adds the same rule. Under `/tmp`, nono's private `/tmp` also hides the sibling dirs | Attack with `TMPDIR` under and outside `/tmp`, with default layers and **nono alone**; every attempt must fail with a permission error, and the host checks no sibling file changed. Prints `LEAKED:` |
+| Code reads a concurrent run's files | Same as above | Same attack reads a secret from a run in progress |
+| Code signals sibling processes or writes to their stdin (`/proc/<pid>/fd/0`) to send them an order | nono blocks signals outside the sandbox (`EPERM`); the permission layers block `/proc/<pid>/fd` | Attack with both layer sets; siblings must still serve warm runs afterwards |
+| Code reads more orders from its own stdin | The host closes stdin right after the order: the code reads an empty stdin, as in a cold run | Same attack |
+| Code learns the protocol (argv, env, markers) | `process.argv[1]` is set to the entry file, the environment is the same as cold, and markers are stripped from stderr | "el código no ve el protocolo" |
+| A warm process dies before use | Detected by the missing start marker: nothing from the user ran, so the run is retried cold. Never reported as `ok` without running | "un proceso caliente que muere" |
+| Processes that never start cause a respawn loop | After 3 consecutive start-up failures the pool is **degraded**: it stops spawning and runs everything cold | "si los procesos no arrancan" |
+| Orphan processes after the host ends | Warm processes do not keep the host alive. On `close()` and on the host's `exit` event they are killed and their dirs deleted. If the host is killed (`SIGKILL`, or a signal without a handler), stdin reaches EOF and each warm process exits by itself | Host child ends with `process.exit()`, by an empty event loop, and with `SIGKILL` |
+| Memory used by idle processes | `size` is capped at 32. After `idleMs` (60 s by default) without runs, idle processes are killed and not replaced until the next run | "los inactivos mueren tras idleMs" |
+
+**Residual risks (pool).**
+- **Pool configuration is shared:** `env` and `memoryMb` are fixed when a process starts, so
+  every run of a pool sees the same `env`. Do not put per-run secrets in a pool's `env`; a run
+  with a different `env` or `memoryMb` runs cold.
+- **Timeout start:** a run's timeout starts when the order is sent. If no process was ready
+  and the pool lends one still starting, the rest of its start-up does not count toward the
+  timeout (in a cold run it does).
+- **File existence across runs (nono alone):** without `--permission`, code can learn whether
+  a path exists in another run's work dir (`ENOENT` vs `EACCES`), but not read or list it.
+  This also applies to concurrent cold runs. Default layers block it.
+- **Leftover dirs after a host crash:** if the host is killed, idle work dirs (only the boot
+  files, no user data) stay in `TMPDIR`.
+
 ## Agent orchestrator (`ai-code-runner-sm/agent`)
 
 `runAgentTask()` runs a loop: an AI model writes code, `run()` executes it in the sandbox,
