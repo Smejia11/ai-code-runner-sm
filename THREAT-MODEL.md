@@ -125,7 +125,13 @@ file cannot inject terminal escape sequences, and it matches PID **and** start t
 reused PID is not shown (Linux; elsewhere only the PID is checked). The registry is
 informational: a write failure never changes a run, any process of the same user can edit
 it, and it must not be used to decide which process to signal. If a host is killed, its file
-stays until the next host cleans it up; `ps` ignores it.
+stays until the next host cleans it up; `ps` ignores it. Changes are grouped and written
+within ~50 ms, so very short runs may never appear.
+
+**Start-up queue.** At most one local sandbox per CPU starts at a time (`src/limiter.ts`).
+Untrusted code cannot hold a slot: it is released when the start marker is seen, before any
+user code runs. A start-up that hangs loses its slot after 10 s. The queue is not a limit on
+concurrent runs: the caller must bound those.
 
 Test file names must match `^\w[\w.-]*\.test\.(mjs|cjs|js|ts|mts|cts)$`: no paths, and
 no leading `-`, so a name can never be read by `node` as an option.

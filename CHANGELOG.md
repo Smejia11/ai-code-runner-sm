@@ -12,7 +12,15 @@
 - **Visor de procesos:** `ai-runner ps` muestra los procesos de sandbox en ejecución (estado,
   tiempo, memoria y `logId`), con `--watch` y `--json`. Para eso, cada host anota sus procesos
   en `~/.ai-code-runner/ps`, solo con metadatos. Ver THREAT-MODEL.md.
+- **Telemetría:** `phases.queueMs`, la espera por un turno de arranque.
 - **Medición del arranque** en `bench/boot.mjs` y `bench/BOOT.md`.
+
+### Cambiado
+
+- **Muchas ejecuciones a la vez ya no congelan al host.** Los archivos de trabajo se crean y
+  borran de forma asíncrona, y arranca como máximo un sandbox por CPU a la vez; el resto
+  espera en cola, sin contar para `timeoutMs` ni `durationMs`. Con 50 simultáneas, la pausa
+  más larga del event loop baja de ~2 s a ~20 ms (`bench/event-loop.mjs`).
 
 ## 0.5.0 — 2026-12-19
 

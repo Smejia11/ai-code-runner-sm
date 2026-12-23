@@ -79,14 +79,15 @@ describe("ai-runner ps", () => {
     assert.equal(statSync(psDir()).mode & 0o777, 0o700);
     assert.equal((await p).logId, row.logId);
     assert.deepEqual(psJson(), []);
-    assert.deepEqual(files(), []);
+    await waitFor(() => files().length === 0, "el registro se borra");
   });
 
   test("pool: en espera, ejecutando con su logId, y vacío tras close()", async () => {
     const pool = createPool({ provider: "local-unsafe", allowUnsafe: true, size: 2 });
     try {
       await waitFor(() => pool.stats().idle === 2, "pool lleno");
-      const idle = psJson();
+      // El registro se escribe agrupado, unos milisegundos después de cada cambio.
+      const idle = await waitFor(() => { const x = psJson(); return x.filter((r) => r.state === "idle").length === 2 && x; }, "registro al día");
       assert.deepEqual(idle.map((x) => [x.state, x.warm, x.logId]), [["idle", true, null], ["idle", true, null]]);
       const p = pool.run({ code: "setTimeout(() => {}, 1500)", logDir: join(home, "logs") });
       const row = await waitFor(() => psJson().find((x) => x.state === "running"), "en ejecución");
@@ -96,7 +97,7 @@ describe("ai-runner ps", () => {
       await pool.close();
     }
     assert.deepEqual(psJson(), []);
-    assert.deepEqual(files(), []);
+    await waitFor(() => files().length === 0, "el registro se borra");
   });
 
   test("ignora registros viejos, PID reutilizados y archivos corruptos; el siguiente host los limpia", { skip: process.platform !== "linux" && "usa /proc" }, async () => {
@@ -104,7 +105,7 @@ describe("ai-runner ps", () => {
       const { createPool } = await import(${JSON.stringify(INDEX)});
       const pool = createPool({ provider: "local-unsafe", allowUnsafe: true, size: 1 });
       while (pool.stats().idle < 1) await new Promise((r) => setTimeout(r, 10));
-      console.log("READY"); setInterval(() => {}, 1000);`], { stdio: ["ignore", "pipe", "ignore"] });
+      console.log("READY"); setInterval(() => {}, 1000);`], { stdio: ["ignore", "pipe", "ignore"], env: { ...process.env, TMPDIR: home } }); // morirá con SIGKILL: sus carpetas quedan en `home`
     await new Promise((r) => child.stdout.once("data", r));
     assert.equal(psJson().length, 1);
     child.kill("SIGKILL");
@@ -220,7 +221,7 @@ describe("registro de procesos: ataques (nono)", { skip: nonoSkip }, () => {
       assert.match(r.stdout, /ATTEMPTS 3/, `el ataque no corrió: ${r.stderr}`);
       assert.ok(!r.stdout.includes("LEAKED:"), r.stdout);
       for (const m of r.stdout.matchAll(/^blocked \S+ (\S+)$/gm)) assert.match(m[1], /^(EACCES|EPERM|ERR_ACCESS_DENIED)$/, r.stdout);
-      assert.deepEqual(files(), []);
+      await waitFor(() => files().length === 0, "el registro se borra");
     });
   }
 });

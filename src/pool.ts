@@ -1,13 +1,14 @@
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { LaunchedProcess } from "./exec.js";
+import { launches, type Release } from "./limiter.js";
 import { BOOT_FILE, BOOT_SOURCE, WARM_FILE, WARM_SOURCE, buildWarmNodeArgs } from "./node-args.js";
 import { LocalUnsafeProvider } from "./providers/local-unsafe.js";
 import { NonoProvider } from "./providers/nono.js";
 import { registerProcess, type ProcessHandle } from "./registry.js";
 import { runInternal, type AcquireWarm, type WarmLease } from "./run.js";
-import type { LaunchSpec, Pool, PoolOptions, PoolRunOptions, PoolStats, RunResult, SandboxProvider } from "./types.js";
+import { TempDirs } from "./temp-dirs.js";
+import type { Pool, PoolOptions, PoolRunOptions, PoolStats, RunResult, SandboxProvider } from "./types.js";
 import { DEFAULT_LIMITS, resolveLimits } from "./validate.js";
 
 /** Rango de `size`, inclusive. Cada proceso en espera ocupa memoria del host (ver bench/POOL.md). */
@@ -79,11 +80,11 @@ type State = "starting" | "idle" | "taken";
 interface WarmProc {
   state: State;
   workdir: string;
-  spec: LaunchSpec;
+  dirs: TempDirs;
   proc: LaunchedProcess;
   /** Anotación en el registro de `ai-runner ps`. */
   handle: ProcessHandle;
-  disposed: boolean;
+  disposed: Promise<void> | undefined;
 }
 
 class WarmPool implements Pool {
@@ -91,6 +92,12 @@ class WarmPool implements Pool {
   private readonly provider: SandboxProvider & Required<Pick<SandboxProvider, "launchSpec">>;
   private readonly procs = new Set<WarmProc>();
   private readonly inFlight = new Set<Promise<unknown>>();
+  /** Directorios de este pool que aún existen, tengan o no proceso. */
+  private readonly dirs = new Set<TempDirs>();
+  private readonly background = new Set<Promise<void>>();
+  /** Procesos que se están preparando o esperan turno para arrancar. */
+  private preparing = 0;
+  private readonly closing = new AbortController();
   private closed = false;
   private degraded = false;
   /** Sin actividad durante idleMs: no se reponen procesos hasta la siguiente ejecución. */
@@ -112,7 +119,7 @@ class WarmPool implements Pool {
 
   stats(): PoolStats {
     let idle = 0;
-    let starting = 0;
+    let starting = this.preparing;
     for (const w of this.procs) {
       if (w.state === "idle") idle++;
       else if (w.state === "starting") starting++;
@@ -158,10 +165,12 @@ class WarmPool implements Pool {
   async close(): Promise<void> {
     if (!this.closed) {
       this.closed = true;
+      this.closing.abort();
       clearTimeout(this.idleTimer);
-      for (const w of [...this.procs]) if (w.state !== "taken") this.dispose(w);
+      for (const w of [...this.procs]) if (w.state !== "taken") void this.dispose(w);
     }
     await Promise.allSettled([...this.inFlight]);
+    await Promise.allSettled([...this.background]);
     process.off("exit", this.onHostExit);
   }
 
@@ -193,34 +202,50 @@ class WarmPool implements Pool {
   }
 
   private refill(): void {
-    if (this.closed || this.degraded || this.drained) return;
-    let ready = 0;
+    if (!this.wantsProcs()) return;
+    let ready = this.preparing;
     for (const w of this.procs) if (w.state !== "taken") ready++;
     for (; ready < this.o.size; ready++) {
-      if (!this.spawnOne()) return;
+      this.preparing++;
+      void this.track(this.spawnOne().finally(() => this.preparing--));
     }
   }
 
-  private spawnOne(): boolean {
-    let workdir: string | undefined;
-    let spec: LaunchSpec | undefined;
+  private wantsProcs(): boolean {
+    return !this.closed && !this.degraded && !this.drained;
+  }
+
+  private async spawnOne(): Promise<void> {
+    const dirs = new TempDirs();
+    this.dirs.add(dirs);
+    let slot: Release | undefined;
+    let launched = false;
     try {
-      workdir = mkdtempSync(join(tmpdir(), "aicr-warm-"));
-      writeFileSync(join(workdir, BOOT_FILE), BOOT_SOURCE, { mode: 0o600 });
-      writeFileSync(join(workdir, WARM_FILE), WARM_SOURCE, { mode: 0o600 });
+      const workdir = await dirs.create("aicr-warm-");
+      await Promise.all([
+        writeFile(join(workdir, BOOT_FILE), BOOT_SOURCE, { mode: 0o600 }),
+        writeFile(join(workdir, WARM_FILE), WARM_SOURCE, { mode: 0o600 }),
+      ]);
       const limits = { ...DEFAULT_LIMITS, memoryMb: this.o.memoryMb };
-      spec = this.provider.launchSpec({
+      const spec = await this.provider.launchSpec({
         workdir,
         env: this.o.env,
         nodeArgs: buildWarmNodeArgs(workdir, { limits, nodePermission: this.o.nodePermission }),
+        newDir: dirs.create,
       });
-      const proc = new LaunchedProcess({ command: spec.command, args: spec.args, cwd: spec.cwd, env: spec.env, stdin: "pipe" });
+      slot = await launches.acquire("refill", this.closing.signal);
+      // El pool pudo cerrarse o vaciarse mientras esperaba turno.
+      if (!slot || !this.wantsProcs()) return;
+      const releaseSlot = slot;
+      const proc = new LaunchedProcess({ ...spec, stdin: "pipe" });
       const handle = registerProcess(proc.pid, { provider: this.o.provider, warm: true });
-      const w: WarmProc = { state: "starting", workdir, spec, proc, handle, disposed: false };
+      const w: WarmProc = { state: "starting", workdir, dirs, proc, handle, disposed: undefined };
       this.procs.add(w);
+      launched = true;
       this.counters.spawned++;
       proc.unref();
       proc.onReady = () => {
+        releaseSlot();
         if (w.state === "starting") {
           w.state = "idle";
           handle.update("idle");
@@ -228,37 +253,60 @@ class WarmPool implements Pool {
         this.startFailures = 0;
       };
       proc.onExit = () => {
+        releaseSlot();
         if (w.state === "taken") return; // lo libera la ejecución que lo usa
         const neverReady = w.state === "starting";
         this.counters.spawnFailures++;
-        this.dispose(w);
+        void this.dispose(w);
         if (neverReady && ++this.startFailures >= MAX_START_FAILURES) this.degraded = true;
         else setImmediate(() => this.refill());
       };
-      return true;
     } catch {
       // No se pudo ni crear el directorio o lanzar el proceso: cuenta como fallo de arranque.
-      if (workdir) rmSync(workdir, { recursive: true, force: true });
-      spec?.cleanup();
       this.counters.spawnFailures++;
       if (++this.startFailures >= MAX_START_FAILURES) this.degraded = true;
-      return false;
+    } finally {
+      if (!launched) {
+        slot?.();
+        await this.removeDirs(dirs);
+      }
     }
   }
 
   /** Un solo uso: mata el grupo y borra directorio de trabajo y HOME temporal. */
-  private dispose(w: WarmProc): void {
-    if (w.disposed) return;
-    w.disposed = true;
+  private dispose(w: WarmProc): Promise<void> {
+    return (w.disposed ??= this.disposeOnce(w));
+  }
+
+  private disposeOnce(w: WarmProc): Promise<void> {
     this.procs.delete(w);
     w.proc.killGroup();
     w.handle.remove();
-    rmSync(w.workdir, { recursive: true, force: true });
-    w.spec.cleanup();
+    return this.track(this.removeDirs(w.dirs));
+  }
+
+  /** Si el borrado falla, los directorios siguen anotados y se reintenta al salir el host. */
+  private async removeDirs(dirs: TempDirs): Promise<void> {
+    try {
+      await dirs.remove();
+      this.dirs.delete(dirs);
+    } catch {
+      // Se reintenta en killAllSync().
+    }
+  }
+
+  /** Trabajo pendiente que close() espera. */
+  private track(p: Promise<void>): Promise<void> {
+    this.background.add(p);
+    return p.finally(() => this.background.delete(p));
   }
 
   private killAllSync(): void {
-    for (const w of [...this.procs]) this.dispose(w);
+    for (const w of this.procs) {
+      w.proc.killGroup();
+      w.handle.remove();
+    }
+    for (const d of this.dirs) d.removeSync();
   }
 
   private scheduleIdle(): void {
@@ -267,7 +315,7 @@ class WarmPool implements Pool {
     this.idleTimer = setTimeout(() => {
       if (this.inFlight.size > 0) return this.scheduleIdle();
       this.drained = true;
-      for (const w of [...this.procs]) if (w.state !== "taken") this.dispose(w);
+      for (const w of [...this.procs]) if (w.state !== "taken") void this.dispose(w);
     }, this.o.idleMs);
     this.idleTimer.unref();
   }

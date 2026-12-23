@@ -53,6 +53,11 @@ export interface RunPhases {
   /** Validación y escritura de archivos en el directorio de trabajo. */
   prepareMs: number;
   /**
+   * Espera por un turno de arranque: a la vez arranca un sandbox por CPU. 0 en un proceso
+   * caliente y en `e2b`. No cuenta para `timeoutMs` ni para `durationMs`.
+   */
+  queueMs: number;
+  /**
    * Desde lanzar el proceso hasta que el código empieza (arranque de nono/microVM + Node).
    * En un proceso caliente, desde que el host da la orden. `null` si no llegó a empezar.
    */
@@ -121,6 +126,7 @@ export interface ExecutionRequest {
   env: Record<string, string>;
   limits: ResolvedLimits;
   nodePermission: boolean;
+  newDir: NewDir;
   /** Solo proveedores locales: avisa del proceso lanzado, para el registro de `ai-runner ps`. */
   onSpawn?: (proc: SpawnedProcess) => void;
 }
@@ -148,11 +154,15 @@ export interface ExecutionOutcome {
   endedAt?: number;
 }
 
+/** Crea un directorio temporal privado; lo borra quien pidió el proceso, cuando termina. */
+export type NewDir = (prefix: string) => Promise<string>;
+
 export interface LaunchRequest {
   workdir: string;
   env: Record<string, string>;
   /** Argumentos de `node` (ver buildNodeArgs y buildWarmNodeArgs). */
   nodeArgs: string[];
+  newDir: NewDir;
 }
 
 export interface LaunchSpec {
@@ -160,15 +170,13 @@ export interface LaunchSpec {
   args: string[];
   cwd: string;
   env: Record<string, string>;
-  /** Libera lo que el proveedor creó para este proceso (por ejemplo, el HOME temporal). */
-  cleanup(): void;
 }
 
 export interface SandboxProvider {
   readonly name: ProviderName;
   execute(req: ExecutionRequest): Promise<ExecutionOutcome>;
   /** Solo los proveedores locales: permite lanzar el proceso antes de tener el código (pool). */
-  launchSpec?(req: LaunchRequest): LaunchSpec;
+  launchSpec?(req: LaunchRequest): Promise<LaunchSpec>;
 }
 
 /** Opciones de `createPool`. Lo que se fija al lanzar un proceso es común a todo el pool. */

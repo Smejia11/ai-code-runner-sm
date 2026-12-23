@@ -121,11 +121,12 @@ await run({
 });
 // t: { logId, warm, status, limitHit, exitCode, provider, mode, language, limits,
 //      stdoutBytes, stderrBytes, fileCount,
-//      phases: { prepareMs, bootMs, executeMs, sandboxMs, cleanupMs, logMs, totalMs } }
+//      phases: { prepareMs, queueMs, bootMs, executeMs, sandboxMs, cleanupMs, logMs, totalMs } }
 ```
 
 `bootMs` is the sandbox and Node start-up time; `executeMs` is the time the code ran
-(`null` if it never started). Telemetry never contains the code, its output, file names or
+(`null` if it never started). `queueMs` is the wait for a start-up slot (see
+[Many runs at once](#many-runs-at-once)). Telemetry never contains the code, its output, file names or
 environment variables. The values can be influenced by the code, so do not use them for
 security decisions. If the callback throws, the result is unchanged and the error goes to
 `warnings`.
@@ -143,6 +144,18 @@ import { otelTelemetry } from "./otel-telemetry.mjs"; // copied from examples/
 const onTelemetry = otelTelemetry({ tracer: trace.getTracer("ai-code-runner-sm"), meter: metrics.getMeter("ai-code-runner-sm") });
 await run({ provider: "nono", code, onTelemetry });
 ```
+
+### Many runs at once
+
+You can call `run()` many times without waiting. Starting a sandbox is mostly CPU work, so
+the library starts at most one per CPU at a time and queues the rest. Only **starting** ones
+count: once the code runs, its slot goes to the next one, so a long run does not hold up the
+others. The wait does not count towards `timeoutMs` or `durationMs`. Runs go before pool
+refills. This keeps your process responsive: with 50 runs at once, the longest event loop
+pause went from ~2 s to ~20 ms ([`bench/event-loop.mjs`](./bench/event-loop.mjs), 4 CPUs).
+
+It does not limit how many programs **run** at once. Each one uses up to `memoryMb` of heap,
+so limit concurrent calls yourself if you accept work from many users.
 
 ### Warm pool
 

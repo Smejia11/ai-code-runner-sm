@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { closeSync, constants, fstatSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, readlinkSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { mkdir, rename, rm, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import type { ProviderName } from "./types.js";
@@ -154,6 +155,14 @@ const live = new Set<Entry>();
 const fileName = `${randomUUID()}.json`;
 let scope: string | undefined;
 let pruned = false;
+/** Archivo escrito por este host, si existe. */
+let written: string | undefined;
+let timer: NodeJS.Timeout | undefined;
+let writing = false;
+let dirty = false;
+let exiting = false;
+/** Los cambios se agrupan: con muchas ejecuciones a la vez se escribe el archivo una sola vez. */
+const FLUSH_MS = 50;
 
 /** Borra registros de este sistema cuyos procesos ya no existen (hosts que murieron sin limpiar). */
 function prune(): void {
@@ -163,23 +172,79 @@ function prune(): void {
   }
 }
 
-function flush(): void {
+const snapshot = () => JSON.stringify({ scope: (scope ??= currentScope()), processes: [...live] } satisfies HostFile);
+
+function pruneOnce(): void {
+  if (pruned) return;
+  pruned = true;
+  scope ??= currentScope();
+  prune();
+}
+
+function changed(): void {
+  dirty = true;
+  // En el evento `exit` ya no corre nada asíncrono.
+  if (exiting) return flushSync();
+  if (timer || writing) return;
+  timer = setTimeout(() => {
+    timer = undefined;
+    void flush();
+  }, FLUSH_MS);
+  timer.unref();
+}
+
+/** Una escritura a la vez: una vieja nunca pisa a una más nueva. */
+async function flush(): Promise<void> {
+  writing = true;
+  dirty = false;
   try {
-    const dir = registryDir();
-    const path = join(dir, fileName);
-    if (live.size === 0) return rmSync(path, { force: true });
-    scope ??= currentScope();
-    mkdirSync(dir, { recursive: true, mode: 0o700 });
-    if (!pruned) {
-      pruned = true;
-      prune();
+    pruneOnce();
+    if (live.size === 0) {
+      if (written) await rm(written, { force: true });
+      written = undefined;
+    } else {
+      const path = join(registryDir(), fileName);
+      await mkdir(registryDir(), { recursive: true, mode: 0o700 });
+      // Escribir y renombrar: ps nunca ve un archivo a medias.
+      written = path;
+      await writeFile(`${path}.tmp`, snapshot(), { mode: 0o600 });
+      await rename(`${path}.tmp`, path);
     }
-    // Escribir y renombrar: ps nunca ve un archivo a medias.
-    writeFileSync(`${path}.tmp`, JSON.stringify({ scope, processes: [...live] } satisfies HostFile), { mode: 0o600 });
-    renameSync(`${path}.tmp`, path);
   } catch {
     // Informativo: sin registro, la ejecución sigue igual.
+  } finally {
+    writing = false;
+    if (dirty) changed();
   }
+}
+
+function flushSync(): void {
+  if (!dirty && !writing) return;
+  dirty = false;
+  try {
+    pruneOnce();
+    if (live.size === 0) {
+      if (written) for (const p of [written, `${written}.tmp`]) rmSync(p, { force: true });
+      return;
+    }
+    const path = join(registryDir(), fileName);
+    mkdirSync(registryDir(), { recursive: true, mode: 0o700 });
+    written = path;
+    writeFileSync(`${path}.exit.tmp`, snapshot(), { mode: 0o600 });
+    renameSync(`${path}.exit.tmp`, path);
+  } catch {
+    // Igual que flush().
+  }
+}
+
+let hooked = false;
+function hookExit(): void {
+  if (hooked) return;
+  hooked = true;
+  process.once("exit", () => {
+    exiting = true;
+    flushSync();
+  });
 }
 
 export interface ProcessHandle {
@@ -202,17 +267,18 @@ export function registerProcess(pid: number | undefined, info: { provider: Provi
     stateSince: now,
   };
   live.add(entry);
-  flush();
+  hookExit();
+  changed();
   return {
     update(state, logId) {
       if (!live.has(entry)) return;
       entry.state = state;
       entry.stateSince = Date.now();
       if (logId !== undefined) entry.logId = logId;
-      flush();
+      changed();
     },
     remove() {
-      if (live.delete(entry)) flush();
+      if (live.delete(entry)) changed();
     },
   };
 }

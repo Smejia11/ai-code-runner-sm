@@ -38,11 +38,11 @@ export function nonoBinary(): string {
 export class NonoProvider implements SandboxProvider {
   readonly name = "nono" as const;
 
-  /** Comando, argumentos y entorno de nono para `nodeArgs`; `cleanup` borra el HOME temporal. */
-  launchSpec(req: LaunchRequest): LaunchSpec {
+  /** Comando, argumentos y entorno de nono para `nodeArgs`; el HOME temporal lo crea `newDir`. */
+  async launchSpec(req: LaunchRequest): Promise<LaunchSpec> {
     const nodeExe = process.execPath;
     const nodeRoot = dirname(dirname(nodeExe));
-    const fakeHome = mkdtempSync(join(tmpdir(), "aicr-home-"));
+    const fakeHome = await req.newDir("aicr-home-");
     const args = [
       "run",
       "--silent",
@@ -62,17 +62,12 @@ export class NonoProvider implements SandboxProvider {
       args,
       cwd: req.workdir,
       env: { PATH: "/usr/bin:/bin", HOME: fakeHome, ...req.env },
-      cleanup: () => rmSync(fakeHome, { recursive: true, force: true }),
     };
   }
 
   async execute(req: ExecutionRequest): Promise<ExecutionOutcome> {
-    const spec = this.launchSpec({ workdir: req.workdir, env: req.env, nodeArgs: buildNodeArgs(req.workdir, req) });
-    try {
-      return await spawnLimited({ ...spec, timeoutMs: req.limits.timeoutMs, maxOutputBytes: req.limits.maxOutputBytes, onSpawn: req.onSpawn });
-    } finally {
-      spec.cleanup();
-    }
+    const spec = await this.launchSpec({ workdir: req.workdir, env: req.env, newDir: req.newDir, nodeArgs: buildNodeArgs(req.workdir, req) });
+    return spawnLimited({ ...spec, timeoutMs: req.limits.timeoutMs, maxOutputBytes: req.limits.maxOutputBytes, onSpawn: req.onSpawn });
   }
 }
 

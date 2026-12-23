@@ -1,6 +1,7 @@
 // Telemetría de run(): métricas por fase, sin contenido de la ejecución.
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";
+import { availableParallelism } from "node:os";
 import { run } from "../dist/index.js";
 import { SECRET_VALUE, nonoSkip, tempLogDir } from "./helpers.mjs";
 
@@ -20,7 +21,7 @@ function assertShape(t, result) {
   assert.equal(t.limitHit, result.limitHit);
   assert.equal(t.stdoutBytes, Buffer.byteLength(result.stdout));
   assert.equal(t.stderrBytes, Buffer.byteLength(result.stderr));
-  for (const k of ["prepareMs", "sandboxMs", "cleanupMs", "logMs", "totalMs"]) {
+  for (const k of ["prepareMs", "queueMs", "sandboxMs", "cleanupMs", "logMs", "totalMs"]) {
     assert.ok(Number.isFinite(t.phases[k]) && t.phases[k] >= 0, `${k}=${t.phases[k]}`);
   }
   assert.ok(t.phases.totalMs >= t.phases.sandboxMs);
@@ -45,6 +46,18 @@ describe("telemetría", () => {
     assert.equal(result.status, "timeout");
     assertShape(events[0], result);
     assert.equal(events[0].limitHit, "time");
+  });
+
+  test("con muchas ejecuciones a la vez, la espera de turno va en queueMs y no en durationMs ni en el timeout", async () => {
+    const n = availableParallelism() * 6;
+    const code = "const t = Date.now(); while (Date.now() - t < 100);";
+    const all = await Promise.all(Array.from({ length: n }, () => collect(unsafe({ code }))));
+    for (const { result, events: [t] } of all) {
+      assert.equal(result.status, "ok");
+      assertShape(t, result);
+      assert.ok(result.durationMs + t.phases.queueMs <= t.phases.totalMs + 5, JSON.stringify(t.phases));
+    }
+    assert.ok(all.some(({ events: [t] }) => t.phases.queueMs > 20), "alguna tuvo que esperar turno");
   });
 
   test("sin onTelemetry no cambia nada", async () => {
