@@ -16,9 +16,10 @@ workload; see [docs/comparison.md](../docs/comparison.md).
 ```sh
 npm run build                    # at the repository root
 cd bench && npm ci --ignore-scripts
-# Node 26.5.1–26.8.x: secure-eval-worker 0.2.0 fails closed on later 26.x versions
+# Node 26.5.1–26.9.0: secure-eval-worker 0.2.0 fails closed on later 26.x versions
 # ("Unreviewed Node capability surface"), by design.
 N=30 npm run bench > results.json
+node --no-warnings pool-vs-worker.mjs   # with createPool() and sustained load
 
 # Follow-up experiments (results below)
 node --expose-gc --no-warnings experiments.mjs cpu          # CPU sweep, compute timed from inside
@@ -137,9 +138,32 @@ same process is the better fit, ideally inside an OS sandbox or container.
 About half of the remaining gap is `nono` reading the whole `node` executable on every start
 (~100 ms). If that improves upstream, the difference shrinks accordingly.
 
+## With the warm pool (2026-12-23)
+
+The results above are from 0.4.0, without `createPool()`. This run compares 0.6.0 on another
+machine: Linux 6.18, **4 CPUs**, Node 26.9.0 (checksum verified), nono 0.83.0,
+secure-eval-worker 0.2.0. Script: `pool-vs-worker.mjs`; ranges over two full runs.
+
+| | secure-eval-worker | `run()` | `pool.run()`, process ready |
+|---|---|---|---|
+| Trivial, p50 (`N=30`) | 114–115 ms | 220–222 ms | **23–24 ms** |
+| ~50 ms of CPU, p50 (`N=30`) | 161–163 ms | 263 ms | **78–80 ms** |
+| Trivial, 4 concurrent, sustained | **23–26 /s** | 17–18 /s | 18–20 /s |
+| ~50 ms of CPU, 4 concurrent, sustained | **17–19 /s** | 13–14 /s | 13–15 /s |
+
+- **Latency: the pool is about 5 times faster**, because start-up was paid before the code
+  arrived. With no process ready, a run takes as long as `run()`.
+- **Sustained load: secure-eval-worker does more.** `run()` completes 26–32% fewer executions
+  per second and the pool 20–25% fewer: it cannot refill fast enough.
+- **The gap without the pool is larger here** than in the results above (~100 ms instead of
+  50–90 ms, and 26–32% instead of 4–20%). The machine, the CPU count, the versions and the
+  sustained load all changed, so this run does not tell which one causes it.
+- secure-eval-worker's persistent sessions are not measured: they keep one worker between
+  messages, while every execution here starts clean.
+
 ## Caveats
 
-- One machine, one run of `N=30` per scenario. Absolute numbers will differ elsewhere; the
+- Except in the warm pool section: one machine, one run of `N=30` per scenario. Absolute numbers will differ elsewhere; the
   ratios are the useful part.
 - The Node 26.8.1 binary used here came from the `node-linux-x64` npm package, because
   nodejs.org was not reachable from the benchmark environment, so its checksum was not

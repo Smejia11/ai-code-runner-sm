@@ -46,10 +46,10 @@ empirical validation (every protection has an attack test).
 
 Details in [THREAT-MODEL.md](./THREAT-MODEL.md).
 How it compares with an in-process option like `secure-eval-worker`: [docs/comparison.md](./docs/comparison.md).
-In a [benchmark](./bench/README.md#conclusion) it adds a fixed 50–90 ms per execution over
-that in-process option (4% fewer executions per second with 8 concurrent, 8% more time on a
-400 ms computation), a small cost next to the seconds each model call takes, in exchange for
-an operating-system boundary.
+In our [benchmarks](./bench/README.md) a cold run adds 50–110 ms over that in-process option,
+and completes 4–32% fewer executions per second depending on the machine and load: a small
+cost next to the seconds each model call takes, in exchange for an operating-system boundary.
+With the [warm pool](#warm-pool) and a process ready, a run takes ~23 ms instead of ~115 ms.
 
 ## Capability → recommended isolation
 
