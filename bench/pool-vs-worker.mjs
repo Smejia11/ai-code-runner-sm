@@ -1,7 +1,5 @@
-// Compara esta librería con secure-eval-worker (worker threads). Ver SECURE-EVAL-WORKER.md.
-// secure-eval-worker no es dependencia del proyecto: se instala aparte, sin guardarla.
-// Uso: npm run build && npm install --no-save --ignore-scripts secure-eval-worker@0.2.0
-//      node bench/secure-eval-worker.mjs      (N=30 SECONDS=3 ROUNDS=2)
+// Como bench.mjs, pero con el pool precalentado (createPool) y carga continua.
+// Uso: ver "With the warm pool" en README.md.      (N=30 SECONDS=3 ROUNDS=2)
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
