@@ -2,6 +2,8 @@
 
 > Start-up breakdown with nono (where the ~150 ms come from): [BOOT.md](./BOOT.md).
 > Warm pool (`createPool`) latency, throughput and memory: [POOL.md](./POOL.md).
+>
+> Comparison with `secure-eval-worker` (worker threads): [SECURE-EVAL-WORKER.md](./SECURE-EVAL-WORKER.md).
 
 Reproducible comparison of per-execution latency, throughput and host memory between
 `ai-code-runner-sm` (separate process, OS sandbox) and
