@@ -35,6 +35,15 @@ const psJson = () => {
 };
 const unsafe = () => ({ provider: "local-unsafe", allowUnsafe: true, logDir: join(home, "logs") });
 
+/** Procesos auxiliares: se terminan siempre, porque uno vivo dejaría la suite esperando. */
+const children = new Set();
+function spawnChild(...args) {
+  const child = spawn(...args);
+  children.add(child);
+  child.once("exit", () => children.delete(child));
+  return child;
+}
+
 beforeEach(() => {
   // Fuera de /tmp: así, en los ataques, lo que bloquea es Landlock y no el /tmp privado.
   const parent = join(realHome, ".aicr-pstest");
@@ -43,6 +52,7 @@ beforeEach(() => {
   process.env.HOME = home;
 });
 afterEach(() => {
+  for (const child of children) child.kill("SIGKILL");
   process.env.HOME = realHome;
   rmSync(join(realHome, ".aicr-pstest"), { recursive: true, force: true });
 });
@@ -101,13 +111,14 @@ describe("ai-runner ps", () => {
   });
 
   test("ignora registros viejos, PID reutilizados y archivos corruptos; el siguiente host los limpia", { skip: process.platform !== "linux" && "usa /proc" }, async () => {
-    const child = spawn(process.execPath, ["--input-type=module", "-e", `
+    const child = spawnChild(process.execPath, ["--input-type=module", "-e", `
       const { createPool } = await import(${JSON.stringify(INDEX)});
       const pool = createPool({ provider: "local-unsafe", allowUnsafe: true, size: 1 });
       while (pool.stats().idle < 1) await new Promise((r) => setTimeout(r, 10));
       console.log("READY"); setInterval(() => {}, 1000);`], { stdio: ["ignore", "pipe", "ignore"], env: { ...process.env, TMPDIR: home } }); // morirá con SIGKILL: sus carpetas quedan en `home`
     await new Promise((r) => child.stdout.once("data", r));
-    assert.equal(psJson().length, 1);
+    // El registro se escribe agrupado, unos milisegundos después de cada cambio.
+    await waitFor(() => psJson().length === 1, "proceso caliente en el registro");
     child.kill("SIGKILL");
     await new Promise((r) => child.once("exit", r));
     await waitFor(() => psJson().length === 0, "proceso caliente terminado");
@@ -168,7 +179,7 @@ describe("ai-runner ps", () => {
 
   test("--watch refresca y termina con SIGINT; con --json emite una línea por refresco", async () => {
     for (const args of [["ps", "--watch"], ["ps", "--watch", "--json"]]) {
-      const child = spawn(process.execPath, [CLI, ...args], { stdio: ["ignore", "pipe", "pipe"] });
+      const child = spawnChild(process.execPath, [CLI, ...args], { stdio: ["ignore", "pipe", "pipe"] });
       let out = "";
       child.stdout.on("data", (d) => { out += d; });
       const count = () => (args.includes("--json") ? out.split("\n").length - 1 : out.split("No hay procesos").length - 1);
@@ -182,7 +193,7 @@ describe("ai-runner ps", () => {
   });
 
   test("--watch termina si se cierra la tubería", async () => {
-    const child = spawn(process.execPath, [CLI, "ps", "--watch"], { stdio: ["ignore", "pipe", "pipe"] });
+    const child = spawnChild(process.execPath, [CLI, "ps", "--watch"], { stdio: ["ignore", "pipe", "pipe"] });
     let err = "";
     child.stderr.on("data", (d) => { err += d; });
     await new Promise((r) => child.stdout.once("data", r));
