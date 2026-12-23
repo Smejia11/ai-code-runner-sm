@@ -9,6 +9,9 @@
   mismas opciones que `run()` y baja la latencia de ~156 ms a ~21 ms cuando hay un proceso
   listo (`bench/POOL.md`). Con `testFiles`, otra configuración o sin procesos libres corre en
   frío. Ver THREAT-MODEL.md. La telemetría incluye `warm` y el log, `warm: true`.
+- **Visor de procesos:** `ai-runner ps` muestra los procesos de sandbox en ejecución (estado,
+  tiempo, memoria y `logId`), con `--watch` y `--json`. Para eso, cada host anota sus procesos
+  en `~/.ai-code-runner/ps`, solo con metadatos. Ver THREAT-MODEL.md.
 - **Medición del arranque** en `bench/boot.mjs` y `bench/BOOT.md`.
 
 ## 0.5.0 — 2026-12-19

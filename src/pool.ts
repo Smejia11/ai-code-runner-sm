@@ -5,6 +5,7 @@ import { LaunchedProcess } from "./exec.js";
 import { BOOT_FILE, BOOT_SOURCE, WARM_FILE, WARM_SOURCE, buildWarmNodeArgs } from "./node-args.js";
 import { LocalUnsafeProvider } from "./providers/local-unsafe.js";
 import { NonoProvider } from "./providers/nono.js";
+import { registerProcess, type ProcessHandle } from "./registry.js";
 import { runInternal, type AcquireWarm, type WarmLease } from "./run.js";
 import type { LaunchSpec, Pool, PoolOptions, PoolRunOptions, PoolStats, RunResult, SandboxProvider } from "./types.js";
 import { DEFAULT_LIMITS, resolveLimits } from "./validate.js";
@@ -80,6 +81,8 @@ interface WarmProc {
   workdir: string;
   spec: LaunchSpec;
   proc: LaunchedProcess;
+  /** Anotación en el registro de `ai-runner ps`. */
+  handle: ProcessHandle;
   disposed: boolean;
 }
 
@@ -137,7 +140,7 @@ class WarmPool implements Pool {
     };
     const acquire: AcquireWarm = (req) => {
       if (req.mode !== "code" || req.limits.memoryMb !== this.o.memoryMb || !sameEnv(req.env, this.o.env)) return undefined;
-      return this.take();
+      return this.take(req.logId);
     };
     const p = runInternal(full, acquire);
     this.inFlight.add(p);
@@ -167,7 +170,7 @@ class WarmPool implements Pool {
   }
 
   /** Presta un proceso: primero uno listo, si no, uno que todavía arranca. */
-  private take(): WarmLease | undefined {
+  private take(logId: string): WarmLease | undefined {
     let pick: WarmProc | undefined;
     for (const w of this.procs) {
       if (w.state === "idle" && !w.proc.exited) { pick = w; break; }
@@ -180,7 +183,11 @@ class WarmPool implements Pool {
     setImmediate(() => this.refill());
     return {
       workdir: w.workdir,
-      start: (entry, limits) => w.proc.supervise(limits, `go ${entry}\n`),
+      start: (entry, limits) => {
+        const outcome = w.proc.supervise(limits, `go ${entry}\n`);
+        w.handle.update("running", logId);
+        return outcome;
+      },
       release: () => this.dispose(w),
     };
   }
@@ -208,12 +215,16 @@ class WarmPool implements Pool {
         nodeArgs: buildWarmNodeArgs(workdir, { limits, nodePermission: this.o.nodePermission }),
       });
       const proc = new LaunchedProcess({ command: spec.command, args: spec.args, cwd: spec.cwd, env: spec.env, stdin: "pipe" });
-      const w: WarmProc = { state: "starting", workdir, spec, proc, disposed: false };
+      const handle = registerProcess(proc.pid, { provider: this.o.provider, warm: true });
+      const w: WarmProc = { state: "starting", workdir, spec, proc, handle, disposed: false };
       this.procs.add(w);
       this.counters.spawned++;
       proc.unref();
       proc.onReady = () => {
-        if (w.state === "starting") w.state = "idle";
+        if (w.state === "starting") {
+          w.state = "idle";
+          handle.update("idle");
+        }
         this.startFailures = 0;
       };
       proc.onExit = () => {
@@ -241,6 +252,7 @@ class WarmPool implements Pool {
     w.disposed = true;
     this.procs.delete(w);
     w.proc.killGroup();
+    w.handle.remove();
     rmSync(w.workdir, { recursive: true, force: true });
     w.spec.cleanup();
   }

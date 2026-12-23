@@ -1,7 +1,7 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { performance } from "node:perf_hooks";
 import type { Readable } from "node:stream";
-import type { ExecutionOutcome } from "./types.js";
+import type { ExecutionOutcome, SpawnedProcess } from "./types.js";
 
 /**
  * Marca que el preload escribe en stderr apenas el código empieza a correr.
@@ -25,6 +25,7 @@ export interface SpawnLimitedOptions {
   env: Record<string, string>;
   timeoutMs: number;
   maxOutputBytes: number;
+  onSpawn?: ((proc: SpawnedProcess) => void) | undefined;
 }
 
 export interface LaunchOptions {
@@ -43,7 +44,7 @@ type Unrefable = { ref?: () => void; unref?: () => void };
  * pero el límite de tiempo empieza con `supervise()`: así un proceso caliente
  * puede esperar sin consumir el tiempo de la ejecución que lo use.
  */
-export class LaunchedProcess {
+export class LaunchedProcess implements SpawnedProcess {
   readonly child: ChildProcess;
   readonly spawnedAt = performance.now();
   readyAt: number | undefined;
@@ -51,6 +52,7 @@ export class LaunchedProcess {
   exited = false;
   onReady: (() => void) | undefined;
   onExit: (() => void) | undefined;
+  onStart: (() => void) | undefined;
 
   private out: Buffer[] = [];
   private err: Buffer[] = [];
@@ -83,12 +85,19 @@ export class LaunchedProcess {
         this.readyAt = performance.now();
         this.onReady?.();
       }
-      if (this.supervising && this.errTail.includes(START_MARKER)) this.codeStartedAt = performance.now();
+      if (this.supervising && this.errTail.includes(START_MARKER)) {
+        this.codeStartedAt = performance.now();
+        this.onStart?.();
+      }
     });
     // stdin puede cerrarse antes de escribir si el proceso murió: no es un error del host.
     this.child.stdin?.on("error", () => {});
     this.child.on("error", (e) => this.finish({ exitCode: null, signal: null, sandboxError: e.message }));
     this.child.on("close", (code, signal) => this.finish({ exitCode: code, signal }));
+  }
+
+  get pid(): number | undefined {
+    return this.child.pid;
   }
 
   /** Deja de mantener vivo el event loop del host mientras espera (proceso caliente). */
@@ -190,6 +199,7 @@ export class LaunchedProcess {
  */
 export function spawnLimited(opts: SpawnLimitedOptions): Promise<ExecutionOutcome> {
   const p = new LaunchedProcess({ ...opts, stdin: "ignore" });
+  opts.onSpawn?.(p);
   return p.supervise(opts);
 }
 

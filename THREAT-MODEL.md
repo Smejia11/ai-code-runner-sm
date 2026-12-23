@@ -115,6 +115,18 @@ one cannot make `bootMs` earlier. Nothing is sent over the network: where the da
 the caller's choice. If the callback throws, the result is unchanged and the error is added
 to `warnings`; an async rejection is swallowed.
 
+**Process registry (`ai-runner ps`).** Each host process writes the PIDs, state, provider and
+`logId` of its live sandboxes to `~/.ai-code-runner/ps` (directory `0700`, files `0600`), and
+removes them when they end. It never contains code, output, file names or environment
+variables. The directory is outside every granted path: `test/ps.test.mjs` tries to list,
+plant and delete entries from the sandbox, with the default layers and with nono alone, and
+prints `LEAKED:` on success. `ps` validates every field before printing it, so a tampered
+file cannot inject terminal escape sequences, and it matches PID **and** start time, so a
+reused PID is not shown (Linux; elsewhere only the PID is checked). The registry is
+informational: a write failure never changes a run, any process of the same user can edit
+it, and it must not be used to decide which process to signal. If a host is killed, its file
+stays until the next host cleans it up; `ps` ignores it.
+
 Test file names must match `^\w[\w.-]*\.test\.(mjs|cjs|js|ts|mts|cts)$`: no paths, and
 no leading `-`, so a name can never be read by `node` as an option.
 

@@ -69,7 +69,7 @@ export class NonoProvider implements SandboxProvider {
   async execute(req: ExecutionRequest): Promise<ExecutionOutcome> {
     const spec = this.launchSpec({ workdir: req.workdir, env: req.env, nodeArgs: buildNodeArgs(req.workdir, req) });
     try {
-      return await spawnLimited({ ...spec, timeoutMs: req.limits.timeoutMs, maxOutputBytes: req.limits.maxOutputBytes });
+      return await spawnLimited({ ...spec, timeoutMs: req.limits.timeoutMs, maxOutputBytes: req.limits.maxOutputBytes, onSpawn: req.onSpawn });
     } finally {
       spec.cleanup();
     }

@@ -175,6 +175,21 @@ ai-runner run script.js --provider nono --timeout 5s
 ai-runner test sum.test.mjs other.test.mjs --memory 128 --json
 ```
 
+`ai-runner ps` shows the sandbox processes of every program of yours that uses this library
+(`nono ps` cannot see them, because each run has its own temporary `HOME`):
+
+```bash
+ai-runner ps            # table; --watch refreshes every second, --json for other tools
+# PID  ESTADO      PROVEEDOR  TIEMPO  MEMORIA  LOG ID
+# 448  ejecutando  nono       1.2s    57 MB    8433037e-2bb9-453c-b936-e40794299e42
+# 447  en espera   nono       14s     58 MB    -
+```
+
+`TIEMPO` is the time in the current state. `MEMORIA` is the resident memory of nono plus Node
+(Linux only; it counts shared pages in each process). It is read-only and never shows code,
+output or environment variables. `e2b` runs are remote and are not listed. With
+`--watch --json` it prints one JSON object per line.
+
 Exit codes: `0` ok · `1` failed · `2` timeout or limit · `3` sandbox error · `64` usage.
 
 ## AI agent loop (`ai-code-runner-sm/agent`)

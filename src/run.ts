@@ -8,6 +8,7 @@ import { BOOT_FILE, BOOT_SOURCE } from "./node-args.js";
 import { E2BProvider } from "./providers/e2b.js";
 import { LocalUnsafeProvider } from "./providers/local-unsafe.js";
 import { NonoProvider } from "./providers/nono.js";
+import { registerProcess, type ProcessHandle } from "./registry.js";
 import { classify, validateOptions } from "./validate.js";
 import type { ExecutionOutcome, RunTelemetry, ProviderName, ResolvedLimits, RunOptions, RunResult, SandboxProvider } from "./types.js";
 
@@ -54,7 +55,7 @@ export interface WarmLease {
 }
 
 /** Devuelve un proceso caliente compatible con la ejecución, o undefined para ir en frío. */
-export type AcquireWarm = (req: { mode: "code" | "test"; limits: ResolvedLimits; env: Record<string, string> }) => WarmLease | undefined;
+export type AcquireWarm = (req: { mode: "code" | "test"; limits: ResolvedLimits; env: Record<string, string>; logId: string }) => WarmLease | undefined;
 
 /** Uso interno (pool): como run(), pero puede usar un proceso caliente. */
 export async function runInternal(opts: RunOptions, acquire?: AcquireWarm): Promise<{ result: RunResult; warm: boolean }> {
@@ -98,7 +99,7 @@ export async function runInternal(opts: RunOptions, acquire?: AcquireWarm): Prom
   let tSandboxEnd!: number;
   let tCleanupEnd!: number;
 
-  const lease = acquire?.({ mode, limits, env });
+  const lease = acquire?.({ mode, limits, env, logId });
   if (lease) {
     try {
       // El proceso ya tiene el archivo de arranque cargado: solo faltan los del usuario.
@@ -118,12 +119,21 @@ export async function runInternal(opts: RunOptions, acquire?: AcquireWarm): Prom
 
   if (!outcome) {
     const workdir = mkdtempSync(join(tmpdir(), "aicr-work-"));
+    let handle: ProcessHandle | undefined;
     try {
       writeAll(workdir, files);
       tSandbox = performance.now();
-      outcome = await providerFor(opts.provider).execute({ workdir, mode, entryFiles, files, env, limits, nodePermission: opts.layers?.nodePermission ?? true });
+      outcome = await providerFor(opts.provider).execute({
+        workdir, mode, entryFiles, files, env, limits, nodePermission: opts.layers?.nodePermission ?? true,
+        onSpawn: (proc) => {
+          const h = registerProcess(proc.pid, { provider: opts.provider, warm: false, logId });
+          proc.onStart = () => h.update("running");
+          handle = h;
+        },
+      });
       tSandboxEnd = performance.now();
     } finally {
+      handle?.remove();
       rmSync(workdir, { recursive: true, force: true });
       tCleanupEnd = performance.now();
     }

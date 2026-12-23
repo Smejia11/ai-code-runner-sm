@@ -16,6 +16,6 @@ export class LocalUnsafeProvider implements SandboxProvider {
 
   execute(req: ExecutionRequest): Promise<ExecutionOutcome> {
     const spec = this.launchSpec({ workdir: req.workdir, env: req.env, nodeArgs: buildNodeArgs(req.workdir, req) });
-    return spawnLimited({ ...spec, timeoutMs: req.limits.timeoutMs, maxOutputBytes: req.limits.maxOutputBytes });
+    return spawnLimited({ ...spec, timeoutMs: req.limits.timeoutMs, maxOutputBytes: req.limits.maxOutputBytes, onSpawn: req.onSpawn });
   }
 }

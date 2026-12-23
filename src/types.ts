@@ -121,6 +121,15 @@ export interface ExecutionRequest {
   env: Record<string, string>;
   limits: ResolvedLimits;
   nodePermission: boolean;
+  /** Solo proveedores locales: avisa del proceso lanzado, para el registro de `ai-runner ps`. */
+  onSpawn?: (proc: SpawnedProcess) => void;
+}
+
+export interface SpawnedProcess {
+  /** undefined si no se pudo lanzar. */
+  pid: number | undefined;
+  /** Se llama cuando el código empieza a correr. */
+  onStart: (() => void) | undefined;
 }
 
 export interface ExecutionOutcome {
