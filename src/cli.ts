@@ -2,6 +2,7 @@
 import { readFileSync } from "node:fs";
 import { basename, extname } from "node:path";
 import { parseArgs } from "node:util";
+import { ps } from "./ps.js";
 import { run } from "./run.js";
 import { parseDuration } from "./validate.js";
 import type { ProviderName, RunStatus } from "./types.js";
@@ -9,6 +10,7 @@ import type { ProviderName, RunStatus } from "./types.js";
 const USAGE = `Uso:
   ai-runner run <archivo.js|archivo.ts> [opciones]
   ai-runner test <archivo.test.mjs>... [opciones]
+  ai-runner ps [--watch] [--json]     Muestra los procesos de sandbox en ejecución
 
 Opciones:
   --provider <nono|e2b|local-unsafe>  Proveedor de sandbox (por defecto: nono)
@@ -18,6 +20,7 @@ Opciones:
   --log-dir <ruta>                    Directorio del log (por defecto: ~/.ai-code-runner/logs)
   --allow-unsafe                      Necesario para --provider local-unsafe (solo desarrollo)
   --json                              Imprime el resultado completo en JSON
+  --watch                             Solo ps: refresca cada segundo (Ctrl+C para salir)
   -h, --help                          Muestra esta ayuda
 
 Códigos de salida: 0 ok · 1 failed · 2 timeout o límite · 3 error del sandbox · 64 uso incorrecto`;
@@ -36,12 +39,14 @@ async function main(argv: string[]): Promise<number> {
       "log-dir": { type: "string" },
       "allow-unsafe": { type: "boolean", default: false },
       json: { type: "boolean", default: false },
+      watch: { type: "boolean", default: false },
       help: { type: "boolean", short: "h", default: false },
     },
   });
 
   const [command, ...files] = positionals;
-  if (values.help || !command || files.length === 0 || (command !== "run" && command !== "test")) {
+  if (command === "ps" && files.length === 0 && !values.help) return ps({ watch: values.watch, json: values.json });
+  if (values.help || values.watch || !command || files.length === 0 || (command !== "run" && command !== "test")) {
     console.log(USAGE);
     return values.help ? 0 : 64;
   }

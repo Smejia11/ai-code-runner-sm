@@ -374,6 +374,38 @@ describe("pool: fallos de arranque y salida del host (nono)", { skip: nonoSkip }
   }
 });
 
+describe("pool: salida mientras se preparan procesos", () => {
+  test("close() inmediato no deja directorios ni procesos", async () => {
+    const tmp = scopedTmp();
+    try {
+      const pool = createPool({ provider: "local-unsafe", allowUnsafe: true, size: 32 });
+      await pool.close();
+      assert.deepEqual(tmp.entries(), []);
+      assert.deepEqual(pidsMentioning(tmp.dir), []);
+      assert.equal(pool.stats().starting, 0);
+    } finally {
+      tmp.restore();
+    }
+  });
+
+  test("el host termina en cualquier momento del arranque sin dejar directorios ni procesos", async () => {
+    const tmp = scopedTmp();
+    try {
+      for (const ms of [0, 5, 15, 40, 100, 250]) {
+        const child = spawn(process.execPath, ["--input-type=module", "-e", `
+          import { createPool } from ${JSON.stringify(new URL("../dist/index.js", import.meta.url).href)};
+          createPool({ provider: "local-unsafe", allowUnsafe: true, size: 8 });
+          setTimeout(() => process.exit(0), ${ms});`], { stdio: "ignore" });
+        assert.equal(await new Promise((r) => child.once("exit", r)), 0);
+        await waitFor(() => pidsMentioning(tmp.dir).length === 0, { what: `procesos terminados (${ms} ms)` });
+        assert.deepEqual(tmp.entries(), [], `salida a los ${ms} ms`);
+      }
+    } finally {
+      tmp.restore();
+    }
+  });
+});
+
 describe("pool: ataques (nono)", { skip: nonoSkip }, () => {
   // Cada ataque imprime LEAKED: si logra su objetivo y demuestra que se ejecutó.
   /** Cada bloqueo debe ser por permisos; ENOENT solo cuenta bajo /tmp (el /tmp privado lo oculta). */

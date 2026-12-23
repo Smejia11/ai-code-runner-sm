@@ -63,7 +63,7 @@ are extra layers only.
 | Threat | `nono` (default) | `node --permission` (extra layer) | Runner |
 |---|---|---|---|
 | 1, 6 Files | Landlock: read/write the work dir, read the Node.js install **and nono's default system paths** (`/etc`, `/usr/share`, `/proc`…, group `system_read_linux_core`); private `/tmp` (`--isolate mounts`) | `--allow-fs-read/write` limited to the work dir: blocks `/etc` and `/proc` too | Work dir is a fresh temp dir, deleted after the run |
-| 2 Environment | Fresh `HOME`, no inherited variables | — | Only `PATH` and the explicit `env` allowlist are passed |
+| 2 Environment | Fresh `HOME`, no inherited variables | — | Only `PATH` and the explicit `env` allowlist are passed; nono's own `TMPDIR` is removed before the code runs ([details](#nonos-temporary-files)) |
 | 3 Network | `--block-net` and a network namespace with loopback only | No `--allow-net` (where supported) | — |
 | 3 Network: Unix sockets | **Not covered.** `--block-net` and the network namespace do not apply to path-based `AF_UNIX` sockets, and Landlock only restricts `connect()` on them from ABI 9 (Linux 7.1). The private `/tmp` hides only sockets under `/tmp` | Node ≥ 25: no `--allow-net`, so sockets are denied. Node 22/24: the Permission Model has no network control | The boot file (run with `--require` before the code) blocks `net.Socket#connect` to Unix paths and abstract sockets, as a non-configurable property; with `--permission`, `process.binding` is denied, so the code cannot reach `pipe_wrap` below it |
 | 4 Resources | — | `--max-old-space-size` | Timeout and output cap kill the whole process group; every limit must be an integer within its documented range, otherwise `run()` throws before executing anything |
@@ -114,6 +114,24 @@ security decisions. The boot file writes the real marker before user code runs, 
 one cannot make `bootMs` earlier. Nothing is sent over the network: where the data goes is
 the caller's choice. If the callback throws, the result is unchanged and the error is added
 to `warnings`; an async rejection is swallowed.
+
+**Process registry (`ai-runner ps`).** Each host process writes the PIDs, state, provider and
+`logId` of its live sandboxes to `~/.ai-code-runner/ps` (directory `0700`, files `0600`), and
+removes them when they end. It never contains code, output, file names or environment
+variables. The directory is outside every granted path: `test/ps.test.mjs` tries to list,
+plant and delete entries from the sandbox, with the default layers and with nono alone, and
+prints `LEAKED:` on success. `ps` validates every field before printing it, so a tampered
+file cannot inject terminal escape sequences, and it matches PID **and** start time, so a
+reused PID is not shown (Linux; elsewhere only the PID is checked). The registry is
+informational: a write failure never changes a run, any process of the same user can edit
+it, and it must not be used to decide which process to signal. If a host is killed, its file
+stays until the next host cleans it up; `ps` ignores it. Changes are grouped and written
+within ~50 ms, so very short runs may never appear.
+
+**Start-up queue.** At most one local sandbox per CPU starts at a time (`src/limiter.ts`).
+Untrusted code cannot hold a slot: it is released when the start marker is seen, before any
+user code runs. A start-up that hangs loses its slot after 10 s. The queue is not a limit on
+concurrent runs: the caller must bound those.
 
 Test file names must match `^\w[\w.-]*\.test\.(mjs|cjs|js|ts|mts|cts)$`: no paths, and
 no leading `-`, so a name can never be read by `node` as an option.
@@ -181,7 +199,32 @@ arrives, only trusted code runs in it.
   a path exists in another run's work dir (`ENOENT` vs `EACCES`), but not read or list it.
   This also applies to concurrent cold runs. Default layers block it.
 - **Leftover dirs after a host crash:** if the host is killed, idle work dirs (only the boot
-  files, no user data) stay in `TMPDIR`.
+  files, no user data) and nono's temporary dirs stay in `TMPDIR`.
+
+## nono's temporary files
+
+nono writes to `TMPDIR` a state file, a socket and a 61 MB copy of itself (`nono-browser-*`),
+and removes them only if it ends by itself. Two problems follow (nono 0.83.0; the 0.84.0
+source has the same code). Tests: `test/nono-temp.test.mjs`.
+
+**Disk filling.** The library ends nono with `SIGKILL` on a timeout, on the output cap and when
+a pool closes, so each of those left 61 MB behind: code with an infinite loop could fill the
+host's disk. Now each process has its own `TMPDIR`, deleted when the process has ended.
+
+- nono normally lets the sandboxed code **write** to `TMPDIR`. It drops that grant on Linux when
+  `HOME` is inside `TMPDIR`, so `HOME` is `<dir>/home`. An attack test tries to list, plant and
+  modify files there, with the default layers and with nono alone. **Do not move `HOME` out.**
+- nono always gets the library's `HOME` and `TMPDIR`. The boot file then gives the code the
+  ones set in `env`, if any, before it runs.
+
+**Deleting `/dev/null`.** If nono cannot write its state file (disk full, or a `TMPDIR` that
+does not exist), it uses `/dev/null` as its path and deletes that path at the end. As root this
+removes the host's `/dev/null`. The boot file, which runs before any untrusted code, detects
+it, tells the host and stops; the host kills nono before it gets there. The result is
+`sandbox_error` and the code does not run.
+
+- **Residual:** if the disk fills and `node` cannot reach the boot file, nono can still delete
+  it. Do not run the library as root.
 
 ## Agent orchestrator (`ai-code-runner-sm/agent`)
 

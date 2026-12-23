@@ -10,12 +10,12 @@ import type { ExecutionOutcome, ExecutionRequest, LaunchRequest, LaunchSpec, San
 export class LocalUnsafeProvider implements SandboxProvider {
   readonly name = "local-unsafe" as const;
 
-  launchSpec(req: LaunchRequest): LaunchSpec {
-    return { command: process.execPath, args: req.nodeArgs, cwd: req.workdir, env: { PATH: "/usr/bin:/bin", ...req.env }, cleanup: () => {} };
+  launchSpec(req: LaunchRequest): Promise<LaunchSpec> {
+    return Promise.resolve({ command: process.execPath, args: req.nodeArgs, cwd: req.workdir, env: { PATH: "/usr/bin:/bin", ...req.env } });
   }
 
-  execute(req: ExecutionRequest): Promise<ExecutionOutcome> {
-    const spec = this.launchSpec({ workdir: req.workdir, env: req.env, nodeArgs: buildNodeArgs(req.workdir, req) });
-    return spawnLimited({ ...spec, timeoutMs: req.limits.timeoutMs, maxOutputBytes: req.limits.maxOutputBytes });
+  async execute(req: ExecutionRequest): Promise<ExecutionOutcome> {
+    const spec = await this.launchSpec({ workdir: req.workdir, env: req.env, newDir: req.newDir, nodeArgs: buildNodeArgs(req.workdir, req) });
+    return spawnLimited({ ...spec, timeoutMs: req.limits.timeoutMs, maxOutputBytes: req.limits.maxOutputBytes, onSpawn: req.onSpawn });
   }
 }

@@ -1,13 +1,16 @@
 import { randomUUID } from "node:crypto";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { homedir, tmpdir } from "node:os";
+import { writeFile } from "node:fs/promises";
+import { homedir } from "node:os";
 import { join } from "node:path";
 import { performance } from "node:perf_hooks";
+import { launches, type Release } from "./limiter.js";
 import { appendLog } from "./log.js";
 import { BOOT_FILE, BOOT_SOURCE } from "./node-args.js";
 import { E2BProvider } from "./providers/e2b.js";
 import { LocalUnsafeProvider } from "./providers/local-unsafe.js";
 import { NonoProvider } from "./providers/nono.js";
+import { registerProcess, type ProcessHandle } from "./registry.js";
+import { TempDirs } from "./temp-dirs.js";
 import { classify, validateOptions } from "./validate.js";
 import type { ExecutionOutcome, RunTelemetry, ProviderName, ResolvedLimits, RunOptions, RunResult, SandboxProvider } from "./types.js";
 
@@ -50,11 +53,11 @@ export interface WarmLease {
   /** Da la orden de cargar `entry` y aplica los límites desde ese momento. */
   start(entry: "main.js" | "main.ts", limits: ResolvedLimits): Promise<ExecutionOutcome>;
   /** Termina el proceso y borra lo que creó. Se llama siempre, una vez. */
-  release(): void;
+  release(): Promise<void>;
 }
 
 /** Devuelve un proceso caliente compatible con la ejecución, o undefined para ir en frío. */
-export type AcquireWarm = (req: { mode: "code" | "test"; limits: ResolvedLimits; env: Record<string, string> }) => WarmLease | undefined;
+export type AcquireWarm = (req: { mode: "code" | "test"; limits: ResolvedLimits; env: Record<string, string>; logId: string }) => WarmLease | undefined;
 
 /** Uso interno (pool): como run(), pero puede usar un proceso caliente. */
 export async function runInternal(opts: RunOptions, acquire?: AcquireWarm): Promise<{ result: RunResult; warm: boolean }> {
@@ -87,27 +90,27 @@ export async function runInternal(opts: RunOptions, acquire?: AcquireWarm): Prom
   }
   const files: Record<string, string> = { ...userFiles, [BOOT_FILE]: BOOT_SOURCE };
   const env = opts.env ?? {};
-  const writeAll = (dir: string, set: Record<string, string>) => {
-    for (const [name, content] of Object.entries(set)) writeFileSync(join(dir, name), content, { mode: 0o600 });
-  };
+  const writeAll = (dir: string, set: Record<string, string>) =>
+    Promise.all(Object.entries(set).map(([name, content]) => writeFile(join(dir, name), content, { mode: 0o600 })));
 
   const started = Date.now();
   let outcome: ExecutionOutcome | undefined;
   let warm = false;
+  let queueMs = 0;
   let tSandbox!: number;
   let tSandboxEnd!: number;
   let tCleanupEnd!: number;
 
-  const lease = acquire?.({ mode, limits, env });
+  const lease = acquire?.({ mode, limits, env, logId });
   if (lease) {
     try {
       // El proceso ya tiene el archivo de arranque cargado: solo faltan los del usuario.
-      writeAll(lease.workdir, userFiles);
+      await writeAll(lease.workdir, userFiles);
       tSandbox = performance.now();
       outcome = await lease.start(entryFiles[0] as "main.js" | "main.ts", limits);
       tSandboxEnd = performance.now();
     } finally {
-      lease.release();
+      await lease.release();
       tCleanupEnd = performance.now();
     }
     // Si el código no llegó a empezar (el proceso murió antes), se ejecuta en frío:
@@ -117,18 +120,39 @@ export async function runInternal(opts: RunOptions, acquire?: AcquireWarm): Prom
   }
 
   if (!outcome) {
-    const workdir = mkdtempSync(join(tmpdir(), "aicr-work-"));
+    const dirs = new TempDirs();
+    let handle: ProcessHandle | undefined;
+    let slot: Release | undefined;
     try {
-      writeAll(workdir, files);
+      const workdir = await dirs.create("aicr-work-");
+      await writeAll(workdir, files);
+      if (opts.provider !== "e2b") {
+        const tQueue = performance.now();
+        slot = await launches.acquire("run");
+        queueMs = performance.now() - tQueue;
+      }
       tSandbox = performance.now();
-      outcome = await providerFor(opts.provider).execute({ workdir, mode, entryFiles, files, env, limits, nodePermission: opts.layers?.nodePermission ?? true });
+      outcome = await providerFor(opts.provider).execute({
+        workdir, mode, entryFiles, files, env, limits, nodePermission: opts.layers?.nodePermission ?? true, newDir: dirs.create,
+        onSpawn: (proc) => {
+          const h = registerProcess(proc.pid, { provider: opts.provider, warm: false, logId });
+          proc.onStart = () => {
+            slot?.();
+            h.update("running");
+          };
+          handle = h;
+        },
+      });
       tSandboxEnd = performance.now();
     } finally {
-      rmSync(workdir, { recursive: true, force: true });
+      slot?.();
+      handle?.remove();
+      await dirs.remove();
       tCleanupEnd = performance.now();
     }
   }
-  const durationMs = Date.now() - started;
+  // Esperar turno no es ejecutar: con muchas ejecuciones a la vez distorsionaría la duración.
+  const durationMs = Math.max(0, Math.round(Date.now() - started - queueMs));
   const { status, limitHit } = classify(outcome);
   if (outcome.sandboxError) warnings.push(outcome.sandboxError);
 
@@ -149,7 +173,7 @@ export async function runInternal(opts: RunOptions, acquire?: AcquireWarm): Prom
   const tLogEnd = performance.now();
 
   if (opts.onTelemetry) {
-    const telemetry = buildTelemetry({ logId, started, opts, mode, language, status, limitHit, outcome, entryFiles, limits, warm,
+    const telemetry = buildTelemetry({ logId, started, opts, mode, language, status, limitHit, outcome, entryFiles, limits, warm, queueMs,
       t0, tSandbox, tSandboxEnd, tCleanupEnd, tLogEnd });
     emitTelemetry(opts.onTelemetry, telemetry, warnings);
   }
@@ -184,6 +208,7 @@ interface TelemetryInput {
   entryFiles: string[];
   limits: ResolvedLimits;
   warm: boolean;
+  queueMs: number;
   t0: number;
   tSandbox: number;
   tSandboxEnd: number;
@@ -211,7 +236,8 @@ function buildTelemetry(i: TelemetryInput): RunTelemetry {
     fileCount: i.entryFiles.length + Object.keys(i.opts.files ?? {}).length,
     limits: Object.freeze({ ...i.limits }),
     phases: Object.freeze({
-      prepareMs: ms(i.t0, i.tSandbox),
+      prepareMs: ms(i.t0 + i.queueMs, i.tSandbox),
+      queueMs: ms(0, i.queueMs),
       bootMs: began ? ms(o.spawnedAt!, o.codeStartedAt!) : null,
       executeMs: began ? ms(o.codeStartedAt!, o.endedAt ?? i.tSandboxEnd) : null,
       sandboxMs: ms(i.tSandbox, i.tSandboxEnd),

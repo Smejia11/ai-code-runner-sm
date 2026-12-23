@@ -9,7 +9,28 @@
   mismas opciones que `run()` y baja la latencia de ~156 ms a ~21 ms cuando hay un proceso
   listo (`bench/POOL.md`). Con `testFiles`, otra configuración o sin procesos libres corre en
   frío. Ver THREAT-MODEL.md. La telemetría incluye `warm` y el log, `warm: true`.
+- **Visor de procesos:** `ai-runner ps` muestra los procesos de sandbox en ejecución (estado,
+  tiempo, memoria y `logId`), con `--watch` y `--json`. Para eso, cada host anota sus procesos
+  en `~/.ai-code-runner/ps`, solo con metadatos. Ver THREAT-MODEL.md.
+- **Telemetría:** `phases.queueMs`, la espera por un turno de arranque.
 - **Medición del arranque** en `bench/boot.mjs` y `bench/BOOT.md`.
+
+### Cambiado
+
+- **Muchas ejecuciones a la vez ya no congelan al host.** Los archivos de trabajo se crean y
+  borran de forma asíncrona, y arranca como máximo un sandbox por CPU a la vez; el resto
+  espera en cola, sin contar para `timeoutMs` ni `durationMs`. Con 50 simultáneas, la pausa
+  más larga del event loop baja de ~2 s a ~20 ms (`bench/event-loop.mjs`).
+
+### Corregido
+
+- **Seguridad: cada timeout dejaba 61 MB en `/tmp`** (`nono-browser-*`), también al superar el
+  límite de salida o cerrar un pool. Código con un bucle infinito podía llenar el disco. Los
+  archivos temporales de nono van ahora a un directorio propio que se borra siempre. Las
+  carpetas de versiones anteriores se pueden borrar con nono detenido.
+- **Seguridad: nono podía borrar `/dev/null` del host** si corría como root con el disco lleno,
+  o con un `env.TMPDIR` inexistente. Ahora la ejecución termina en `sandbox_error` antes de que
+  eso ocurra. Ver THREAT-MODEL.md.
 
 ## 0.5.0 — 2026-12-19
 

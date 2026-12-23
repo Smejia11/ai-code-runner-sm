@@ -121,11 +121,12 @@ await run({
 });
 // t: { logId, warm, status, limitHit, exitCode, provider, mode, language, limits,
 //      stdoutBytes, stderrBytes, fileCount,
-//      phases: { prepareMs, bootMs, executeMs, sandboxMs, cleanupMs, logMs, totalMs } }
+//      phases: { prepareMs, queueMs, bootMs, executeMs, sandboxMs, cleanupMs, logMs, totalMs } }
 ```
 
 `bootMs` is the sandbox and Node start-up time; `executeMs` is the time the code ran
-(`null` if it never started). Telemetry never contains the code, its output, file names or
+(`null` if it never started). `queueMs` is the wait for a start-up slot (see
+[Many runs at once](#many-runs-at-once)). Telemetry never contains the code, its output, file names or
 environment variables. The values can be influenced by the code, so do not use them for
 security decisions. If the callback throws, the result is unchanged and the error goes to
 `warnings`.
@@ -143,6 +144,18 @@ import { otelTelemetry } from "./otel-telemetry.mjs"; // copied from examples/
 const onTelemetry = otelTelemetry({ tracer: trace.getTracer("ai-code-runner-sm"), meter: metrics.getMeter("ai-code-runner-sm") });
 await run({ provider: "nono", code, onTelemetry });
 ```
+
+### Many runs at once
+
+You can call `run()` many times without waiting. Starting a sandbox is mostly CPU work, so
+the library starts at most one per CPU at a time and queues the rest. Only **starting** ones
+count: once the code runs, its slot goes to the next one, so a long run does not hold up the
+others. The wait does not count towards `timeoutMs` or `durationMs`. Runs go before pool
+refills. This keeps your process responsive: with 50 runs at once, the longest event loop
+pause went from ~2 s to ~20 ms ([`bench/event-loop.mjs`](./bench/event-loop.mjs), 4 CPUs).
+
+It does not limit how many programs **run** at once. Each one uses up to `memoryMb` of heap,
+so limit concurrent calls yourself if you accept work from many users.
 
 ### Warm pool
 
@@ -174,6 +187,21 @@ await pool.close();
 ai-runner run script.js --provider nono --timeout 5s
 ai-runner test sum.test.mjs other.test.mjs --memory 128 --json
 ```
+
+`ai-runner ps` shows the sandbox processes of every program of yours that uses this library
+(`nono ps` cannot see them, because each run has its own temporary `HOME`):
+
+```bash
+ai-runner ps            # table; --watch refreshes every second, --json for other tools
+# PID  ESTADO      PROVEEDOR  TIEMPO  MEMORIA  LOG ID
+# 448  ejecutando  nono       1.2s    57 MB    8433037e-2bb9-453c-b936-e40794299e42
+# 447  en espera   nono       14s     58 MB    -
+```
+
+`TIEMPO` is the time in the current state. `MEMORIA` is the resident memory of nono plus Node
+(Linux only; it counts shared pages in each process). It is read-only and never shows code,
+output or environment variables. `e2b` runs are remote and are not listed. With
+`--watch --json` it prints one JSON object per line.
 
 Exit codes: `0` ok · `1` failed · `2` timeout or limit · `3` sandbox error · `64` usage.
 
@@ -285,6 +313,13 @@ how acceptance tests import the generated `solution.mjs`.
    the host environment.
 4. The runner enforces the timeout and output cap by killing the whole process group,
    classifies the result, deletes the work dir and appends a hash-chained entry to the log.
+
+**Do not run it as root.** With a full disk, nono 0.83 can delete `/dev/null` when it runs as
+root. The library prevents the known cases ([details](./THREAT-MODEL.md#nonos-temporary-files)),
+but an unprivileged user rules it out.
+
+**Upgrading from 0.5.0 or earlier:** timeouts left 61 MB dirs named `nono-browser-*` in `/tmp`.
+They are safe to delete while no nono process is running.
 
 ## Development
 
