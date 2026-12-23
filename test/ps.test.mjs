@@ -128,6 +128,19 @@ describe("ai-runner ps", () => {
     assert.ok(!files().includes(stale) && !files().includes("reused.json"), `quedan: ${files()}`);
   });
 
+  test("ignora archivos enormes y tuberías con nombre sin bloquearse", { skip: process.platform === "win32" && "usa mkfifo" }, async () => {
+    const p = run({ ...unsafe(), code: "setTimeout(() => {}, 1500)" });
+    await waitFor(() => psJson()[0]?.state === "running", "en ejecución");
+    const valid = readFileSync(join(psDir(), files()[0]), "utf8");
+    // Contenido válido pero por encima de 1 MiB: si se leyera, el proceso saldría dos veces.
+    writeFileSync(join(psDir(), "huge.json"), valid + " ".repeat(1024 * 1024));
+    assert.equal(spawnSync("mkfifo", [join(psDir(), "fifo.json")]).status, 0);
+    const r = spawnSync(process.execPath, [CLI, "ps", "--json"], { encoding: "utf8", timeout: 5000 });
+    assert.equal(r.status, 0, `ps se bloqueó o falló: ${r.signal} ${r.stderr}`);
+    assert.equal(JSON.parse(r.stdout).processes.length, 1);
+    await p;
+  });
+
   test("un registro manipulado no inyecta secuencias de terminal", async () => {
     const p = run({ ...unsafe(), code: "setTimeout(() => {}, 1200)" });
     await waitFor(() => psJson()[0]?.state === "running", "en ejecución");

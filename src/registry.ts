@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { mkdirSync, readFileSync, readdirSync, readlinkSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { closeSync, constants, fstatSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, readlinkSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import type { ProviderName } from "./types.js";
@@ -102,11 +102,37 @@ function parseEntry(v: unknown): Entry | undefined {
   return { pid, start, provider: provider as ProviderName, warm, state: state as ProcessState, logId, startedAt, stateSince };
 }
 
+const MAX_FILE_BYTES = 1024 * 1024;
+
+/**
+ * Lee un archivo normal de hasta MAX_FILE_BYTES. Se abre una sola vez y todo se comprueba
+ * sobre ese descriptor, así que cambiar el archivo entre medias no salta la comprobación.
+ * O_NONBLOCK evita quedarse esperando al abrir una tubería con nombre.
+ */
+function readBounded(path: string): string | undefined {
+  const fd = openSync(path, constants.O_RDONLY | (constants.O_NONBLOCK ?? 0));
+  try {
+    if (!fstatSync(fd).isFile()) return undefined;
+    const chunks: Buffer[] = [];
+    let total = 0;
+    for (;;) {
+      const chunk = Buffer.alloc(16 * 1024);
+      const n = readSync(fd, chunk, 0, chunk.length, null);
+      if (n === 0) return Buffer.concat(chunks).toString("utf8");
+      total += n;
+      if (total > MAX_FILE_BYTES) return undefined;
+      chunks.push(chunk.subarray(0, n));
+    }
+  } finally {
+    closeSync(fd);
+  }
+}
+
 function readHostFile(path: string): HostFile | undefined {
   try {
-    const st = statSync(path);
-    if (!st.isFile() || st.size > 1024 * 1024) return undefined;
-    const v: unknown = JSON.parse(readFileSync(path, "utf8"));
+    const text = readBounded(path);
+    if (text === undefined) return undefined;
+    const v: unknown = JSON.parse(text);
     if (!isRecord(v) || typeof v.scope !== "string" || !Array.isArray(v.processes)) return undefined;
     return { scope: v.scope, processes: v.processes.map(parseEntry).filter((e) => e !== undefined) };
   } catch {
