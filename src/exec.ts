@@ -15,6 +15,12 @@ export const START_MARKER = "\u0000AICR_STARTED\u0000";
  */
 export const READY_MARKER = "\u0000AICR_READY\u0000";
 
+/**
+ * La escribe el archivo de arranque, antes de cualquier código no confiable, si nono no pudo
+ * crear su archivo de estado. Seguir haría que nono borrara /dev/null al terminar (como root).
+ */
+export const NO_STATE_MARKER = "\u0000AICR_NOSTATE\u0000";
+
 /** Salida máxima aceptada de un proceso caliente antes de recibir la orden. */
 const MAX_PRE_START_BYTES = 64 * 1024;
 
@@ -64,6 +70,10 @@ export class LaunchedProcess implements SpawnedProcess {
   private exitInfo: { exitCode: number | null; signal: string | null; sandboxError?: string } | undefined;
   private settle: (() => void) | undefined;
   private outputExceeded = false;
+  private noState = false;
+  private markClosed!: () => void;
+  /** Resuelve cuando el proceso terminó y ya no puede escribir nada. */
+  readonly closed = new Promise<void>((r) => (this.markClosed = r));
 
   constructor(opts: LaunchOptions) {
     this.child = spawn(opts.command, opts.args, {
@@ -81,6 +91,11 @@ export class LaunchedProcess implements SpawnedProcess {
       // La de arranque la escribe el runner antes que el código; una falsa posterior no la adelanta.
       if (this.codeStartedAt !== undefined) return;
       this.errTail = (this.errTail + c.toString("latin1")).slice(-64);
+      if (this.errTail.includes(NO_STATE_MARKER)) {
+        this.noState = true;
+        this.killGroup();
+        return;
+      }
       if (this.readyAt === undefined && this.errTail.includes(READY_MARKER)) {
         this.readyAt = performance.now();
         this.onReady?.();
@@ -106,7 +121,8 @@ export class LaunchedProcess implements SpawnedProcess {
     for (const s of [this.child.stdin, this.child.stdout, this.child.stderr] as Unrefable[]) s?.unref?.();
   }
 
-  private ref(): void {
+  /** Vuelve a mantener vivo el event loop hasta que termine. */
+  ref(): void {
     this.child.ref();
     for (const s of [this.child.stdin, this.child.stdout, this.child.stderr] as Unrefable[]) s?.ref?.();
   }
@@ -135,6 +151,8 @@ export class LaunchedProcess implements SpawnedProcess {
     if (this.exitInfo) return;
     this.exitInfo = info;
     this.exited = true;
+    this.markClosed();
+    if (this.noState) info.sandboxError = "nono no pudo escribir su archivo de estado (¿disco lleno?): no se ejecutó el código";
     this.onExit?.();
     this.settle?.();
   }
@@ -175,7 +193,7 @@ export class LaunchedProcess implements SpawnedProcess {
         const failedToStart = !started && !timedOut && !this.outputExceeded;
         resolve({
           stdout: Buffer.concat(this.out).toString("utf8"),
-          stderr: rawErr.replace(START_MARKER, ""),
+          stderr: rawErr.replace(START_MARKER, "").replace(NO_STATE_MARKER, ""),
           timedOut,
           outputExceeded: this.outputExceeded,
           sandboxFailed: failedToStart || info.sandboxError !== undefined,

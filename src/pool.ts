@@ -282,7 +282,9 @@ class WarmPool implements Pool {
     this.procs.delete(w);
     w.proc.killGroup();
     w.handle.remove();
-    return this.track(this.removeDirs(w.dirs));
+    // Borrar cuando ya terminó: matado a mitad del arranque, aún podría estar escribiendo.
+    w.proc.ref();
+    return this.track(w.proc.closed.then(() => this.removeDirs(w.dirs)));
   }
 
   /** Si el borrado falla, los directorios siguen anotados y se reintenta al salir el host. */

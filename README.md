@@ -314,6 +314,13 @@ how acceptance tests import the generated `solution.mjs`.
 4. The runner enforces the timeout and output cap by killing the whole process group,
    classifies the result, deletes the work dir and appends a hash-chained entry to the log.
 
+**Do not run it as root.** With a full disk, nono 0.83 can delete `/dev/null` when it runs as
+root. The library prevents the known cases ([details](./THREAT-MODEL.md#nonos-temporary-files)),
+but an unprivileged user rules it out.
+
+**Upgrading from 0.5.0 or earlier:** timeouts left 61 MB dirs named `nono-browser-*` in `/tmp`.
+They are safe to delete while no nono process is running.
+
 ## Development
 
 ```bash

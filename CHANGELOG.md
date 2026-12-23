@@ -22,6 +22,16 @@
   espera en cola, sin contar para `timeoutMs` ni `durationMs`. Con 50 simultáneas, la pausa
   más larga del event loop baja de ~2 s a ~20 ms (`bench/event-loop.mjs`).
 
+### Corregido
+
+- **Seguridad: cada timeout dejaba 61 MB en `/tmp`** (`nono-browser-*`), también al superar el
+  límite de salida o cerrar un pool. Código con un bucle infinito podía llenar el disco. Los
+  archivos temporales de nono van ahora a un directorio propio que se borra siempre. Las
+  carpetas de versiones anteriores se pueden borrar con nono detenido.
+- **Seguridad: nono podía borrar `/dev/null` del host** si corría como root con el disco lleno,
+  o con un `env.TMPDIR` inexistente. Ahora la ejecución termina en `sandbox_error` antes de que
+  eso ocurra. Ver THREAT-MODEL.md.
+
 ## 0.5.0 — 2026-12-19
 
 ### Nuevo

@@ -28,7 +28,8 @@ export class TempDirs {
   removeSync(): void {
     for (const dir of this.dirs) {
       try {
-        rmSync(dir, { recursive: true, force: true });
+        // Reintenta: el proceso acaba de recibir SIGKILL y puede estar terminando de escribir.
+        rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 20 });
       } catch {
         // Seguir con los demás.
       }

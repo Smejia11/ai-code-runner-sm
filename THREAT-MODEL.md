@@ -63,7 +63,7 @@ are extra layers only.
 | Threat | `nono` (default) | `node --permission` (extra layer) | Runner |
 |---|---|---|---|
 | 1, 6 Files | Landlock: read/write the work dir, read the Node.js install **and nono's default system paths** (`/etc`, `/usr/share`, `/proc`…, group `system_read_linux_core`); private `/tmp` (`--isolate mounts`) | `--allow-fs-read/write` limited to the work dir: blocks `/etc` and `/proc` too | Work dir is a fresh temp dir, deleted after the run |
-| 2 Environment | Fresh `HOME`, no inherited variables | — | Only `PATH` and the explicit `env` allowlist are passed |
+| 2 Environment | Fresh `HOME`, no inherited variables | — | Only `PATH` and the explicit `env` allowlist are passed; nono's own `TMPDIR` is removed before the code runs ([details](#nonos-temporary-files)) |
 | 3 Network | `--block-net` and a network namespace with loopback only | No `--allow-net` (where supported) | — |
 | 3 Network: Unix sockets | **Not covered.** `--block-net` and the network namespace do not apply to path-based `AF_UNIX` sockets, and Landlock only restricts `connect()` on them from ABI 9 (Linux 7.1). The private `/tmp` hides only sockets under `/tmp` | Node ≥ 25: no `--allow-net`, so sockets are denied. Node 22/24: the Permission Model has no network control | The boot file (run with `--require` before the code) blocks `net.Socket#connect` to Unix paths and abstract sockets, as a non-configurable property; with `--permission`, `process.binding` is denied, so the code cannot reach `pipe_wrap` below it |
 | 4 Resources | — | `--max-old-space-size` | Timeout and output cap kill the whole process group; every limit must be an integer within its documented range, otherwise `run()` throws before executing anything |
@@ -199,7 +199,32 @@ arrives, only trusted code runs in it.
   a path exists in another run's work dir (`ENOENT` vs `EACCES`), but not read or list it.
   This also applies to concurrent cold runs. Default layers block it.
 - **Leftover dirs after a host crash:** if the host is killed, idle work dirs (only the boot
-  files, no user data) stay in `TMPDIR`.
+  files, no user data) and nono's temporary dirs stay in `TMPDIR`.
+
+## nono's temporary files
+
+nono writes to `TMPDIR` a state file, a socket and a 61 MB copy of itself (`nono-browser-*`),
+and removes them only if it ends by itself. Two problems follow (nono 0.83.0; the 0.84.0
+source has the same code). Tests: `test/nono-temp.test.mjs`.
+
+**Disk filling.** The library ends nono with `SIGKILL` on a timeout, on the output cap and when
+a pool closes, so each of those left 61 MB behind: code with an infinite loop could fill the
+host's disk. Now each process has its own `TMPDIR`, deleted when the process has ended.
+
+- nono normally lets the sandboxed code **write** to `TMPDIR`. It drops that grant on Linux when
+  `HOME` is inside `TMPDIR`, so `HOME` is `<dir>/home`. An attack test tries to list, plant and
+  modify files there, with the default layers and with nono alone. **Do not move `HOME` out.**
+- nono always gets the library's `HOME` and `TMPDIR`. The boot file then gives the code the
+  ones set in `env`, if any, before it runs.
+
+**Deleting `/dev/null`.** If nono cannot write its state file (disk full, or a `TMPDIR` that
+does not exist), it uses `/dev/null` as its path and deletes that path at the end. As root this
+removes the host's `/dev/null`. The boot file, which runs before any untrusted code, detects
+it, tells the host and stops; the host kills nono before it gets there. The result is
+`sandbox_error` and the code does not run.
+
+- **Residual:** if the disk fills and `node` cannot reach the boot file, nono can still delete
+  it. Do not run the library as root.
 
 ## Agent orchestrator (`ai-code-runner-sm/agent`)
 
