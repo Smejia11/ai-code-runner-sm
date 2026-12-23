@@ -1,6 +1,6 @@
 # Changelog
 
-## Sin publicar
+## 0.6.0 — 2026-12-23
 
 ### Nuevo
 
